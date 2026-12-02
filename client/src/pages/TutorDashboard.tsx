@@ -32,6 +32,7 @@ import { formatSessionTime, COMMON_TIMEZONES } from "@/../../shared/timezone-uti
 import Footer from "@/components/Footer";
 import { statusLabel, statusToStep, stepToStatus, type ProgressStatus } from "@/lib/progressStatus";
 import { TrialWelcomeDialog } from "@/components/TrialWelcomeDialog";
+import { NotifyParentButton } from "@/components/NotifyParentButton";
 
 type ProgressStatusValue = ProgressStatus;
 
@@ -2299,14 +2300,17 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
                                   </div>
                                 </div>
 
-                                {canComplete(session) && (
-                                  <Button
-                                    size="sm"
-                                    onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl, session.scheduledAt)}
-                                    disabled={updateSessionMutation.isPending}
-                                  >
-                                    Complete Session
-                                  </Button>
+                                                                {canComplete(session) && (
+                                  <div className="flex flex-wrap gap-2">
+                                    <Button
+                                      size="sm"
+                                      onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl, session.scheduledAt)}
+                                      disabled={updateSessionMutation.isPending}
+                                    >
+                                      Complete Session
+                                    </Button>
+                                    {!session.noAccount && <NotifyParentButton sessionId={session.id} />}
+                                  </div>
                                 )}
 
                                 {session.status === "completed" && !session.noAccount && (

@@ -16,6 +16,7 @@ import { sendCancellationConfirmationEmail } from "./emails/cancellation-email";
 import { generateCurriculumPDF } from "./pdf/pdf-generator";
 import { sendSessionNotesEmail } from "./emails/session-notes-email";
 import { emailService } from "./emails/email-service";
+import { remindParentStudentLate } from "./emails/late-reminder-handler";
 import { getTrialReminderEmail } from "./emails/email-templates";
 import { storagePut } from "./storage/storage";
 import { uploadProfileImageToS3, deleteProfileImageFromS3, uploadCourseFileToS3, deleteCourseFileFromS3, getCourseFilePresignedUrl } from "./storage/s3Storage";
@@ -3663,6 +3664,14 @@ const studentName = sessionName || subName || 'your child';
 
         return { success: true };
       }),
+
+          // Tutor reminds parent the student hasn't joined (email only, does NOT change status)
+         remindParentLate: tutorProcedure
+      .input(z.object({
+        sessionId: z.number().int().positive(),
+        message: z.string().max(1000).optional(),
+      }))
+      .mutation(({ ctx, input }) => remindParentStudentLate(ctx.user.id, input.sessionId, input.message)),
 
     // Rate a session
     rateSession: parentProcedure

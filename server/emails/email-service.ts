@@ -12,7 +12,11 @@ interface EmailOptions {
   html: string;
   text?: string;
   cc?: string;
-    bcc?: string;
+  bcc?: string;
+  /** Optional sender ADDRESS only (e.g. admin@edkonnect-academy.com). Must be SES-verified. Defaults to EMAIL_FROM. */
+  from?: string;
+  /** Optional reply-to address. */
+  replyTo?: string;
 }
 
 class EmailService {
@@ -64,7 +68,7 @@ class EmailService {
    * Send an email
    */
   async sendEmail(options: EmailOptions): Promise<boolean> {
-    const { to, subject, html, text, cc, bcc } = options;
+    const { to, subject, html, text, cc, bcc, from: fromOverride, replyTo } = options;
 
     // If not configured, log the email instead of sending
     if (!this.isConfigured || !this.transporter) {
@@ -81,15 +85,16 @@ class EmailService {
     }
 
     try {
-      const from = process.env.EMAIL_FROM
-        ? `"EdKonnect Academy" <${process.env.EMAIL_FROM}>`
-        : `"EdKonnect Academy" <${process.env.EMAIL_USER}>`;
+      const fromAddress =
+        fromOverride || process.env.EMAIL_FROM || process.env.EMAIL_USER;
+      const from = `"EdKonnect Academy" <${fromAddress}>`;
 
       const info = await this.transporter.sendMail({
         from,
         to,
         ...(cc ? { cc } : {}),
         ...(bcc ? { bcc } : {}),
+        ...(replyTo ? { replyTo } : {}),
         subject,
         text: text || this.stripHtml(html),
         html,
