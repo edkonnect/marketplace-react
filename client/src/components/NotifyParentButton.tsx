@@ -54,7 +54,7 @@ export function NotifyParentButton({ sessionId }: { sessionId: number }) {
         disabled={mutation.isPending || recentlySent}
         title={recentlySent ? "You can send another reminder after 10 minutes" : ""}
       >
-        {recentlySent ? "Reminder sent" : "Notify parent"}
+               {recentlySent ? "Reminder sent" : "Notify No Show"}
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
