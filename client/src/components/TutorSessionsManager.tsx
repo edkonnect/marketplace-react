@@ -11,6 +11,7 @@ import { Calendar, Clock, ChevronDown, ChevronUp, FileText, Download, Sparkles, 
 import { formatSessionTime, convertFromUTC, createTimestamp } from "@/../../shared/timezone-utils";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import { NotifyParentButton } from "@/components/NotifyParentButton";
 import { TrialIntakeDialog, type TrialIntakeValues } from "@/components/TrialIntakeDialog";
 interface TutorSessionsManagerProps {
   upcomingSessions: any[];
@@ -618,15 +619,18 @@ export function TutorSessionsManager({
                       )}
                     </div>
 
-                    {/* Complete button */}
+                    {/* Complete + Notify No Show buttons */}
                     {canComplete(session) && !session.noAccount && (
-                      <Button
-                        size="sm"
-                        onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl)}
-                        disabled={updateSessionMutation.isPending}
-                      >
-                        Complete Session
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl)}
+                          disabled={updateSessionMutation.isPending}
+                        >
+                          Complete Session
+                        </Button>
+                        <NotifyParentButton sessionId={session.id} />
+                      </div>
                     )}
 
                     {/* Notes for completed sessions */}
