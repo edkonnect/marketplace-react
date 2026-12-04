@@ -2579,6 +2579,194 @@ export const appRouter = router({
       }));
     }),
 
+        // ---- Trial intake pop-up (tutor, SAT trial students only) ----
+    // Returns the tutor's SAT trial students whose intake form is not saved yet,
+    // with whatever we already know so the pop-up can pre-fill it.
+    trialIntakeStatus: tutorProcedure.query(async ({ ctx }) => {
+      const rows: any[] = await db.getSessionsByTutorId(ctx.user.id, { limit: 2000 });
+      const isSatTitle = (t?: string | null) => !!t && /\bSAT\b/i.test(t);
+
+      // parentId -> true if at least one scheduled trial of theirs counts as SAT
+      const candidates = new Map<number, boolean>();
+      const hasNoCourse = new Map<number, boolean>();
+      for (const row of rows) {
+        const s = row.session || row;
+        if (!s.isTrial || s.status !== 'scheduled' || !s.parentId) continue;
+        if (isSatTitle(row.courseTitle)) candidates.set(s.parentId, true);
+        else if (!row.courseTitle) hasNoCourse.set(s.parentId, true);
+      }
+
+      const toDay = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : "");
+      const students: any[] = [];
+      const completedParentIds: number[] = [];
+      const parentIds = new Set<number>([...candidates.keys(), ...hasNoCourse.keys()]);
+      for (const parentId of parentIds) {
+        const d: any = await db.getSatStudentDetails(parentId);
+        // Course title says SAT, or (no course on the trial) the signup says SAT
+        const isSat = candidates.has(parentId) || d?.interestType === 'sat_test_prep';
+        if (!isSat) continue;
+        const alreadyFilled = !!d && [
+          d.courseStartDate, d.courseCompletionDate,
+          d.satTestDate, d.satTestDate2, d.satTestDate3,
+          d.parentNotes1, d.tutorNotes1, d.parentNotes2, d.tutorNotes2, d.parentNotes3, d.tutorNotes3, d.tutorAssessment,
+        ].some((v: any) => v != null && String(v).trim() !== "");
+        // Keep completed students in the list (so the tutor can reopen the form), just flag them
+        const isCompleted = !!d?.trialIntakeSavedAt || alreadyFilled;
+        if (isCompleted) completedParentIds.push(parentId);
+        students.push({
+          parentId,
+          isCompleted,
+          interestType: d?.interestType ?? null,
+          targetScoreRange: d?.targetScoreRange ?? null,
+          plannedTestMonth: d?.plannedTestMonth ?? null,
+          courseStartDate: toDay(d?.courseStartDate),
+          courseCompletionDate: toDay(d?.courseCompletionDate),
+          satTestDate: toDay(d?.satTestDate),
+          satTestDate2: toDay(d?.satTestDate2),
+          satTestDate3: toDay(d?.satTestDate3),
+          parentNotes1: d?.parentNotes1 ?? "",
+          tutorNotes1: d?.tutorNotes1 ?? "",
+          parentNotes2: d?.parentNotes2 ?? "",
+          tutorNotes2: d?.tutorNotes2 ?? "",
+          parentNotes3: d?.parentNotes3 ?? "",
+          tutorNotes3: d?.tutorNotes3 ?? "",
+          tutorAssessment: d?.tutorAssessment ?? "",
+        });
+      }
+      return { students, completedParentIds };
+    }),
+
+    // Saves the pop-up. Blank fields are left unchanged (never wipes admin data).
+    saveTrialIntake: tutorProcedure
+      .input(z.object({
+        tutorAssessment: z.string().max(20000).optional().nullable(),
+        parentId: z.number(),
+        courseStartDate: z.string().optional().nullable(),
+        courseCompletionDate: z.string().optional().nullable(),
+        satTestDate: z.string().optional().nullable(),
+        satTestDate2: z.string().optional().nullable(),
+        satTestDate3: z.string().optional().nullable(),
+        parentNotes1: z.string().max(5000).optional().nullable(),
+        tutorNotes1: z.string().max(5000).optional().nullable(),
+        parentNotes2: z.string().max(5000).optional().nullable(),
+        tutorNotes2: z.string().max(5000).optional().nullable(),
+        parentNotes3: z.string().max(5000).optional().nullable(),
+        tutorNotes3: z.string().max(5000).optional().nullable(),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        // The student must be one of THIS tutor's trial students
+        const rows: any[] = await db.getSessionsByTutorId(ctx.user.id, { limit: 2000 });
+        const allowed = rows.some((row) => {
+          const s = row.session || row;
+          return s.isTrial && s.parentId === input.parentId;
+        });
+        if (!allowed) {
+          throw new TRPCError({ code: 'FORBIDDEN', message: 'This is not one of your trial students' });
+        }
+
+        const toDate = (v?: string | null) => {
+          if (!v || !v.trim()) return undefined; // blank = leave unchanged
+          const d = new Date(v);
+          return isNaN(d.getTime()) ? undefined : d;
+        };
+        const toText = (v?: string | null) => (v && v.trim() ? v.trim() : undefined);
+
+        const ok = await db.saveTrialIntakeDetails(input.parentId, {
+          tutorAssessment: toText(input.tutorAssessment),
+          courseStartDate: toDate(input.courseStartDate),
+          courseCompletionDate: toDate(input.courseCompletionDate),
+          satTestDate: toDate(input.satTestDate),
+          satTestDate2: toDate(input.satTestDate2),
+          satTestDate3: toDate(input.satTestDate3),
+          parentNotes1: toText(input.parentNotes1),
+          tutorNotes1: toText(input.tutorNotes1),
+          parentNotes2: toText(input.parentNotes2),
+          tutorNotes2: toText(input.tutorNotes2),
+          parentNotes3: toText(input.parentNotes3),
+          tutorNotes3: toText(input.tutorNotes3),
+        });
+        if (!ok) {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Failed to save details' });
+        }
+        return { success: true };
+      }),
+
+    sendTrialReport: tutorProcedure
+      .input(z.object({
+        parentId: z.number(),
+        studentName: z.string().max(200),
+        courseTitle: z.string().max(300).optional(),
+        sessionDate: z.string().max(100).optional(),
+        tutorName: z.string().max(200).optional(),
+        summary: z.string().max(10000).optional(),
+        topics: z.array(z.object({ section: z.string().max(100), items: z.array(z.string().max(200)).max(20) })).max(4),
+        ratings: z.array(z.object({ label: z.string().max(100), score: z.number().min(1).max(3), scoreLabel: z.string().max(50), description: z.string().max(500) })).max(10),
+        wrap: z.array(z.object({ label: z.string().max(100), text: z.string().max(3000) })).max(5),
+        dates: z.array(z.object({ label: z.string().max(100), value: z.string().max(50) })).max(10),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        // The parent must be one of THIS tutor's trial students
+        const rows: any[] = await db.getSessionsByTutorId(ctx.user.id, { limit: 2000 });
+        const allowed = rows.some((row) => {
+          const s = row.session || row;
+          return s.isTrial && s.parentId === input.parentId;
+        });
+        if (!allowed) {
+          throw new TRPCError({ code: 'FORBIDDEN', message: 'This is not one of your trial students' });
+        }
+        const parent: any = await db.getUserById(input.parentId);
+        if (!parent?.email) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Parent email not found' });
+        }
+
+        const { generateTrialReportPDF } = await import('./pdf/trial-report-pdf');
+        const { emailService } = await import('./emails/email-service');
+        const pdf = await generateTrialReportPDF({
+          studentName: input.studentName,
+          courseTitle: input.courseTitle,
+          sessionDate: input.sessionDate,
+          tutorName: input.tutorName,
+          summary: input.summary,
+          topics: input.topics,
+          ratings: input.ratings,
+          wrap: input.wrap,
+          dates: input.dates,
+        });
+
+        // Development only: keep a copy so the PDF can be opened and checked
+        let devCopy: string | undefined;
+        if (process.env.NODE_ENV === 'development') {
+          try {
+            const fsp = await import('fs/promises');
+            await fsp.mkdir('uploads/trial-reports', { recursive: true });
+            const fname = `report-${input.parentId}-${Date.now()}.pdf`;
+            await fsp.writeFile(`uploads/trial-reports/${fname}`, pdf);
+            devCopy = `/uploads/trial-reports/${fname}`;
+          } catch {}
+        }
+
+        const esc = (v: string) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111827;line-height:1.5">
+<p>Hello ${esc(parent.firstName || 'there')},</p>
+<p>Please find attached the SAT trial session report for <strong>${esc(input.studentName)}</strong>${input.courseTitle ? ' (' + esc(input.courseTitle) + ')' : ''}.</p>
+<p>If you have any questions, just reply to this email.</p>
+<p>Best regards,<br/>${esc(input.tutorName || 'Your EdKonnect tutor')}<br/>EdKonnect Academy</p>
+</div>`;
+
+        const safeName = input.studentName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'Student';
+        const ok = await emailService.sendEmail({
+          to: parent.email,
+          subject: `SAT trial session report: ${input.studentName}`,
+          html,
+          replyTo: (ctx.user as any).email || undefined,
+          attachments: [{ filename: `SAT-Trial-Report-${safeName}.pdf`, content: pdf, contentType: 'application/pdf' }],
+        });
+        if (!ok) {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'The email could not be sent' });
+        }
+        return { success: true, devCopy };
+      }),
+
     myHistory: protectedProcedure.query(async ({ ctx }) => {
 
       const attachAttendance = async (list: any[]) => {

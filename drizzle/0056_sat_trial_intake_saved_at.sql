@@ -1,0 +1,1 @@
+ALTER TABLE sat_student_details ADD COLUMN trialIntakeSavedAt TIMESTAMP NULL DEFAULT NULL;

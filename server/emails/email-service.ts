@@ -17,6 +17,8 @@ interface EmailOptions {
   from?: string;
   /** Optional reply-to address. */
   replyTo?: string;
+  /** Optional attachments (e.g. a PDF report). */
+  attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
 
 class EmailService {
@@ -68,7 +70,7 @@ class EmailService {
    * Send an email
    */
   async sendEmail(options: EmailOptions): Promise<boolean> {
-    const { to, subject, html, text, cc, bcc, from: fromOverride, replyTo } = options;
+    const { to, subject, html, text, cc, bcc, from: fromOverride, replyTo, attachments } = options;
 
     // If not configured, log the email instead of sending
     if (!this.isConfigured || !this.transporter) {
@@ -95,6 +97,7 @@ class EmailService {
         ...(cc ? { cc } : {}),
         ...(bcc ? { bcc } : {}),
         ...(replyTo ? { replyTo } : {}),
+        ...(attachments && attachments.length ? { attachments } : {}),
         subject,
         text: text || this.stripHtml(html),
         html,

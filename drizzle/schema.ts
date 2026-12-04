@@ -804,7 +804,9 @@ export const satStudentDetails = mysqlTable("sat_student_details", {
   parentNotes2: text("parentNotes2"),
   tutorNotes2: text("tutorNotes2"),
   parentNotes3: text("parentNotes3"),
-  tutorNotes3: text("tutorNotes3"),
+    tutorNotes3: text("tutorNotes3"),
+  tutorAssessment: text("tutorAssessment"), // JSON: topics, ratings, wrap-up
+  trialIntakeSavedAt: timestamp("trialIntakeSavedAt"), // set when the tutor saves the trial intake pop-up
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => ({

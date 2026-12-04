@@ -5122,6 +5122,49 @@ export async function upsertSatStudentDetails(userId: number, data: {
   }
 }
 
+// Partial save used by the tutor's trial intake pop-up.
+// Only the fields that are actually provided are written, so nothing the admin
+// (or signup) already entered is wiped. Also marks the intake as saved.
+export async function saveTrialIntakeDetails(userId: number, data: {
+  tutorAssessment?: string | null;
+  courseStartDate?: Date | null;
+  courseCompletionDate?: Date | null;
+  satTestDate?: Date | null;
+  satTestDate2?: Date | null;
+  satTestDate3?: Date | null;
+  parentNotes1?: string | null;
+  tutorNotes1?: string | null;
+  parentNotes2?: string | null;
+  tutorNotes2?: string | null;
+  parentNotes3?: string | null;
+  tutorNotes3?: string | null;
+}) {
+  const db = await getDb();
+  if (!db) return false;
+
+  const { satStudentDetails } = await import("../drizzle/schema");
+  const { eq } = await import("drizzle-orm");
+
+  // Keep only the fields that were provided (undefined = leave as is)
+  const changes: Record<string, any> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== undefined) changes[key] = value;
+  }
+  changes.trialIntakeSavedAt = new Date();
+
+  try {
+    const existing = await db.select().from(satStudentDetails).where(eq(satStudentDetails.userId, userId)).limit(1);
+    if (existing.length > 0) {
+      await db.update(satStudentDetails).set(changes).where(eq(satStudentDetails.userId, userId));
+    } else {
+      await db.insert(satStudentDetails).values({ userId, ...changes });
+    }
+    return true;
+  } catch (error) {
+    console.error("[Database] Failed to save trial intake details:", error);
+    return false;
+  }
+}
 export async function getAllTrialReminders() {
   const db = await getDb();
   if (!db) return [];

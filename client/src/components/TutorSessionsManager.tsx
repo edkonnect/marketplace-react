@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +11,7 @@ import { Calendar, Clock, ChevronDown, ChevronUp, FileText, Download, Sparkles, 
 import { formatSessionTime, convertFromUTC, createTimestamp } from "@/../../shared/timezone-utils";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
-
+import { TrialIntakeDialog, type TrialIntakeValues } from "@/components/TrialIntakeDialog";
 interface TutorSessionsManagerProps {
   upcomingSessions: any[];
   sessionNotes: Record<number, string>;
@@ -46,6 +46,82 @@ export function TutorSessionsManager({
   const [courseFilter, setCourseFilter] = useState("all");
   const [trialFilter, setTrialFilter] = useState<"all" | "trial" | "regular">("all");
   const [dateFilter, setDateFilter] = useState<"all" | "today" | "week" | "next7" | "month">("all");
+    // Trial intake pop-up (SAT trial students whose details are not saved yet)
+  const intakeQuery = trpc.session.trialIntakeStatus.useQuery();
+  const intakeByParent = useMemo(() => {
+    const m = new Map<number, any>();
+    for (const s of intakeQuery.data?.students ?? []) m.set(s.parentId, s);
+    return m;
+  }, [intakeQuery.data]);
+  const completedParents = useMemo(() => new Set<number>(intakeQuery.data?.completedParentIds ?? []), [intakeQuery.data]);
+  const [intakeSession, setIntakeSession] = useState<any | null>(null);
+  const [joinedIds, setJoinedIds] = useState<Set<number>>(() => {
+    try { return new Set<number>(JSON.parse(localStorage.getItem("trialJoinedSessions") || "[]")); } catch { return new Set<number>(); }
+  });
+  const markJoined = (id: number) =>
+    setJoinedIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      try { localStorage.setItem("trialJoinedSessions", JSON.stringify(Array.from(next))); } catch {}
+      return next;
+    });
+
+    const [justSaved, setJustSaved] = useState<Set<number>>(new Set());
+  const saveIntakeMutation = trpc.session.saveTrialIntake.useMutation();
+  const intakeTranscriptMutation = trpc.zoom.fetchTranscript.useMutation();
+  const sendTrialReportMutation = trpc.session.sendTrialReport.useMutation();
+  const handleSendReport = async (payload: any): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const r: any = await sendTrialReportMutation.mutateAsync(payload);
+      const message = r?.devCopy ? "Local test: PDF saved at " + r.devCopy : "Report sent to the parent.";
+      toast.success(r?.devCopy ? "Local test done: PDF saved" : "Report sent to the parent");
+      return { ok: true, message };
+    } catch (err: any) {
+      const message = err?.message || "Could not send the report";
+      toast.error(message);
+      return { ok: false, message };
+    }
+  };
+  const intakeSummaryMutation = trpc.ai.summarizeText.useMutation();
+    const [remindSessionId, setRemindSessionId] = useState<number | null>(null);
+  const remindParentMutation = trpc.session.remindParentLate.useMutation({
+    onSuccess: () => toast.success("Reminder email sent to the parent"),
+    onError: (e) => toast.error(e.message),
+  });
+  const generateIntakeSummary = async (session: any): Promise<string> => {
+    const mt = session?.joinUrl ? String(session.joinUrl).match(/\/[js]\/(\d+)/) : null;
+    if (!mt) { toast.error("No Zoom meeting found for this session"); return ""; }
+    try {
+      const t: any = await intakeTranscriptMutation.mutateAsync({ meetingId: mt[1], sessionId: session.id, sessionScheduledAt: session.scheduledAt });
+      const text = t?.transcript;
+      if (!text) { toast.warning("Transcript is not ready yet. Try again in a few minutes."); return ""; }
+      const r: any = await intakeSummaryMutation.mutateAsync({
+        text,
+        maxLength: 150,
+        sessionDate: new Date(session.scheduledAt).toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }),
+      });
+      return r?.summary || "";
+    } catch (err: any) {
+      const message = err?.message || "Failed to get the summary";
+      if (message.includes("No transcript available") || message.includes("not found")) toast.warning("Transcript is still processing. Please try again in a few minutes.");
+      else toast.error(message);
+      return "";
+    }
+  };
+
+  const handleIntakeSave = async (values: TrialIntakeValues, target: any = intakeSession): Promise<boolean> => {
+    if (!target) return false;
+    try {
+      await saveIntakeMutation.mutateAsync({ parentId: target.parentId, ...values });
+      setJustSaved((prev) => new Set(prev).add(target.parentId));
+      toast.success("Trial details saved successfully", { duration: 8000 });
+      intakeQuery.refetch();
+      return true;
+    } catch (err: any) {
+      toast.error("Failed to save: " + (err?.message || "unknown error"));
+      return false;
+    }
+  };
 
   const summarizeMutation = trpc.ai.summarizeText.useMutation({
     onSuccess: (data) => {
@@ -430,7 +506,7 @@ export function TutorSessionsManager({
                   <CardDescription>
                     Student: {group.student}
                     {group.sessions[0]?.parentName && (
-                      <> • Parent: {group.sessions[0].parentName}</>
+                      <> &bull; Parent: {group.sessions[0].parentName}</>
                     )}
                   </CardDescription>
                   {group.sessions.length > 1 && !isExpanded && (
@@ -490,6 +566,11 @@ export function TutorSessionsManager({
                               Trial Lesson
                             </Badge>
                           )}
+                          {session.isTrial && session.parentId && (justSaved.has(session.parentId) || completedParents.has(session.parentId)) && (
+                            <Badge variant="outline" className="text-xs border-green-500 text-green-700 bg-green-50">
+                              Details saved
+                            </Badge>
+                          )}
                           {session.noAccount && (
                             <Badge variant="outline" className="text-xs border-amber-500 text-amber-700 bg-amber-50 dark:bg-amber-950/20">
                               Account not created
@@ -499,20 +580,35 @@ export function TutorSessionsManager({
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <Clock className="w-4 h-4 flex-shrink-0" />
                           <span>{formatTime(session.scheduledAt)}</span>
-                          <span>•</span>
+                          <span>&bull;</span>
                           <span>{session.duration} min</span>
                         </div>
                       </div>
+
+                      {session.isTrial && session.parentId && intakeByParent.has(session.parentId) && session.status !== "cancelled" && (
+                        <Button size="sm" variant="outline" disabled={!joinedIds.has(session.id) && session.status !== "completed"} title={joinedIds.has(session.id) || session.status === "completed" ? "" : "Join the meeting first"} onClick={() => setIntakeSession(session)} className="w-full sm:w-auto">Session feedback</Button>
+                      )}
 
                       {/* Join button */}
                       {session.status !== "cancelled" && session.status !== "completed" && session.status !== "no_show" && (
                         <Button
                           size="sm"
-                          onClick={() => {
+                                                    onClick={() => {
+                            if (session.isTrial && session.parentId && intakeByParent.has(session.parentId)) {
+  // Open Zoom first (synchronously, inside the click) so the browser allows it,
+  // then open the full-screen intake form in this tab.
+  markJoined(session.id); if (session.joinUrl) window.open(session.joinUrl, "_blank");
+  
+  return;
+}
                             if (session.joinUrl) {
                               window.open(session.joinUrl, "_blank");
                             } else {
                               console.log("Join meeting clicked");
+                            }
+                            // SAT trial: open the information form after joining
+                            if (session.isTrial && session.parentId && intakeByParent.has(session.parentId)) {
+                              setIntakeSession(session);
                             }
                           }}
                           className="w-full sm:w-auto"
@@ -715,6 +811,17 @@ export function TutorSessionsManager({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {intakeSession && (
+        <TrialIntakeDialog
+          key={intakeSession.parentId} courseTitle={intakeSession.courseTitle} sessionAt={intakeSession.scheduledAt}
+          student={intakeByParent.get(intakeSession.parentId)}
+          studentName={`${intakeSession.studentFirstName || ""} ${intakeSession.studentLastName || ""}`.trim() || "Student"}
+          saving={saveIntakeMutation.isPending}
+          onSave={handleIntakeSave}
+          onClose={() => setIntakeSession(null)} onGenerateSummary={() => generateIntakeSummary(intakeSession)} onSendReport={handleSendReport}
+        />
+      )}
     </div>
   );
 }
