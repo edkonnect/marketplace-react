@@ -1348,3 +1348,16 @@ export const trialWelcomeMessages = mysqlTable("trial_welcome_messages", {
   trialWelcomeUnique: uniqueIndex("trial_welcome_unique").on(table.tutorId, table.parentId, table.studentKey),
   parentIdIdx: index("trial_welcome_parentId_idx").on(table.parentId),
 }));
+
+export const satTrialIntake = mysqlTable("sat_trial_intake", {
+  id: int("id").autoincrement().primaryKey(),
+  acuityId: varchar("acuityId", { length: 50 }).notNull().unique(),
+  tutorId: int("tutorId").notNull(),
+  parentEmail: varchar("parentEmail", { length: 500 }),
+  studentFirstName: varchar("studentFirstName", { length: 200 }),
+  studentLastName: varchar("studentLastName", { length: 200 }),
+  details: text("details"), // JSON: whole saved form (assessment, dates, notes)
+  savedAt: timestamp("savedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});

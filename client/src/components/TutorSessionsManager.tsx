@@ -55,6 +55,14 @@ export function TutorSessionsManager({
     return m;
   }, [intakeQuery.data]);
   const completedParents = useMemo(() => new Set<number>(intakeQuery.data?.completedParentIds ?? []), [intakeQuery.data]);
+  const noAccIntakeQuery = trpc.session.noAccountIntakeStatus.useQuery();
+  const intakeByAcuity = useMemo(() => {
+    const mp = new Map<string, any>();
+    for (const s of noAccIntakeQuery.data?.students ?? []) mp.set(String(s.acuityId), s);
+    return mp;
+  }, [noAccIntakeQuery.data]);
+  const intakeFor = (s: any): any => (s?.parentId ? intakeByParent.get(s.parentId) : (s?.noAccount && s?.acuityId ? intakeByAcuity.get(String(s.acuityId)) : undefined));
+  const saveKey = (s: any): number | string => (s?.parentId ? s.parentId : "acuity-" + s?.acuityId);
   const [intakeSession, setIntakeSession] = useState<any | null>(null);
   const [joinedIds, setJoinedIds] = useState<Set<number>>(() => {
     try { return new Set<number>(JSON.parse(localStorage.getItem("trialJoinedSessions") || "[]")); } catch { return new Set<number>(); }
@@ -67,8 +75,9 @@ export function TutorSessionsManager({
       return next;
     });
 
-    const [justSaved, setJustSaved] = useState<Set<number>>(new Set());
+    const [justSaved, setJustSaved] = useState<Set<number | string>>(new Set());
   const saveIntakeMutation = trpc.session.saveTrialIntake.useMutation();
+  const saveNoAccMutation = trpc.session.saveNoAccountTrialIntake.useMutation();
   const intakeTranscriptMutation = trpc.zoom.fetchTranscript.useMutation();
   const sendTrialReportMutation = trpc.session.sendTrialReport.useMutation();
   const handleSendReport = async (payload: any): Promise<{ ok: boolean; message: string }> => {
@@ -90,6 +99,7 @@ export function TutorSessionsManager({
     onError: (e) => toast.error(e.message),
   });
   const generateIntakeSummary = async (session: any): Promise<string> => {
+  if (session?.noAccount) { toast.info("Auto-summary is not available for trials without an account yet. Please type the summary."); return ""; }
     const mt = session?.joinUrl ? String(session.joinUrl).match(/\/[js]\/(\d+)/) : null;
     if (!mt) { toast.error("No Zoom meeting found for this session"); return ""; }
     try {
@@ -113,10 +123,11 @@ export function TutorSessionsManager({
   const handleIntakeSave = async (values: TrialIntakeValues, target: any = intakeSession): Promise<boolean> => {
     if (!target) return false;
     try {
-      await saveIntakeMutation.mutateAsync({ parentId: target.parentId, ...values });
-      setJustSaved((prev) => new Set(prev).add(target.parentId));
+      if (target.parentId) { await saveIntakeMutation.mutateAsync({ parentId: target.parentId, ...values }); } else { await saveNoAccMutation.mutateAsync({ acuityId: String(target.acuityId), ...values }); }
+      setJustSaved((prev) => new Set<number | string>(prev).add(saveKey(target)));
       toast.success("Trial details saved successfully", { duration: 8000 });
       intakeQuery.refetch();
+      noAccIntakeQuery.refetch();
       return true;
     } catch (err: any) {
       toast.error("Failed to save: " + (err?.message || "unknown error"));
@@ -567,7 +578,7 @@ export function TutorSessionsManager({
                               Trial Lesson
                             </Badge>
                           )}
-                          {session.isTrial && session.parentId && (justSaved.has(session.parentId) || completedParents.has(session.parentId)) && (
+                          {session.isTrial && !!intakeFor(session) && (justSaved.has(saveKey(session)) || (session.parentId ? completedParents.has(session.parentId) : !!intakeFor(session)?.isCompleted)) && (
                             <Badge variant="outline" className="text-xs border-green-500 text-green-700 bg-green-50">
                               Details saved
                             </Badge>
@@ -586,7 +597,7 @@ export function TutorSessionsManager({
                         </div>
                       </div>
 
-                      {session.isTrial && session.parentId && intakeByParent.has(session.parentId) && session.status !== "cancelled" && (
+                      {session.isTrial && !!intakeFor(session) && session.status !== "cancelled" && (
                         <Button size="sm" variant="outline" disabled={!joinedIds.has(session.id) && session.status !== "completed"} title={joinedIds.has(session.id) || session.status === "completed" ? "" : "Join the meeting first"} onClick={() => setIntakeSession(session)} className="w-full sm:w-auto">Session feedback</Button>
                       )}
 
@@ -595,7 +606,7 @@ export function TutorSessionsManager({
                         <Button
                           size="sm"
                                                     onClick={() => {
-                            if (session.isTrial && session.parentId && intakeByParent.has(session.parentId)) {
+                            if (session.isTrial && !!intakeFor(session)) {
   // Open Zoom first (synchronously, inside the click) so the browser allows it,
   // then open the full-screen intake form in this tab.
   markJoined(session.id); if (session.joinUrl) window.open(session.joinUrl, "_blank");
@@ -608,7 +619,7 @@ export function TutorSessionsManager({
                               console.log("Join meeting clicked");
                             }
                             // SAT trial: open the information form after joining
-                            if (session.isTrial && session.parentId && intakeByParent.has(session.parentId)) {
+                            if (session.isTrial && !!intakeFor(session)) {
                               setIntakeSession(session);
                             }
                           }}
@@ -818,8 +829,8 @@ export function TutorSessionsManager({
 
       {intakeSession && (
         <TrialIntakeDialog
-          key={intakeSession.parentId} courseTitle={intakeSession.courseTitle} sessionAt={intakeSession.scheduledAt}
-          student={intakeByParent.get(intakeSession.parentId)}
+          key={saveKey(intakeSession)} courseTitle={intakeSession.courseTitle} sessionAt={intakeSession.scheduledAt}
+          student={intakeFor(intakeSession)}
           studentName={`${intakeSession.studentFirstName || ""} ${intakeSession.studentLastName || ""}`.trim() || "Student"}
           saving={saveIntakeMutation.isPending}
           onSave={handleIntakeSave}

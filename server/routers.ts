@@ -2691,9 +2691,67 @@ export const appRouter = router({
         return { success: true };
       }),
 
+    // No-account SAT trials: the list of trials with their saved form data
+    noAccountIntakeStatus: tutorProcedure.query(async ({ ctx }) => {
+      const { getNoAccountTrialsForTutor } = await import('./acuity-sync');
+      const trials = (await getNoAccountTrialsForTutor(ctx.user.id)).filter((t) => t.isTrial && /\bSAT\b/i.test(t.courseTitle || ''));
+      const saved = await db.getNoAccountTrialIntakes(trials.map((t) => t.acuityId));
+      const fields = ['courseStartDate', 'courseCompletionDate', 'satTestDate', 'satTestDate2', 'satTestDate3', 'parentNotes1', 'tutorNotes1', 'parentNotes2', 'tutorNotes2', 'parentNotes3', 'tutorNotes3', 'tutorAssessment'];
+      const students = trials.map((t) => {
+        const row = saved.get(t.acuityId);
+        let d: any = {};
+        try { d = row?.details ? JSON.parse(row.details) : {}; } catch {}
+        const student: any = { acuityId: t.acuityId, isCompleted: !!row?.savedAt, interestType: null, targetScoreRange: null, plannedTestMonth: null };
+        for (const k of fields) student[k] = d[k] ?? '';
+        return student;
+      });
+      return { students, completedAcuityIds: students.filter((s) => s.isCompleted).map((s) => s.acuityId) };
+    }),
+
+    // No-account SAT trials: save the form (whole form stored as JSON)
+    saveNoAccountTrialIntake: tutorProcedure
+      .input(z.object({
+        acuityId: z.string().max(50),
+        tutorAssessment: z.string().max(20000).optional().nullable(),
+        courseStartDate: z.string().max(50).optional().nullable(),
+        courseCompletionDate: z.string().max(50).optional().nullable(),
+        satTestDate: z.string().max(50).optional().nullable(),
+        satTestDate2: z.string().max(50).optional().nullable(),
+        satTestDate3: z.string().max(50).optional().nullable(),
+        parentNotes1: z.string().max(5000).optional().nullable(),
+        tutorNotes1: z.string().max(5000).optional().nullable(),
+        parentNotes2: z.string().max(5000).optional().nullable(),
+        tutorNotes2: z.string().max(5000).optional().nullable(),
+        parentNotes3: z.string().max(5000).optional().nullable(),
+        tutorNotes3: z.string().max(5000).optional().nullable(),
+      }))
+      .mutation(async ({ input, ctx }) => {
+        const { getNoAccountTrialsForTutor } = await import('./acuity-sync');
+        const trial = (await getNoAccountTrialsForTutor(ctx.user.id)).find((t) => t.acuityId === input.acuityId);
+        if (!trial) {
+          throw new TRPCError({ code: 'FORBIDDEN', message: 'This is not one of your trial students' });
+        }
+        const { acuityId, ...rest } = input;
+        const clean: Record<string, string> = {};
+        for (const [k, v] of Object.entries(rest)) clean[k] = typeof v === 'string' ? v.trim() : '';
+        const ok = await db.saveNoAccountTrialIntake({
+          acuityId,
+          tutorId: ctx.user.id,
+          parentEmail: trial.parentEmail,
+          studentFirstName: trial.studentFirstName,
+          studentLastName: trial.studentLastName,
+          details: JSON.stringify(clean),
+        });
+        if (!ok) {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Failed to save details' });
+        }
+        return { success: true };
+      }),
+
     sendTrialReport: tutorProcedure
       .input(z.object({
-        parentId: z.number(),
+        parentId: z.number().optional(),
+        acuityId: z.string().max(50).optional(),
         studentName: z.string().max(200),
         courseTitle: z.string().max(300).optional(),
         sessionDate: z.string().max(100).optional(),
@@ -2706,15 +2764,26 @@ export const appRouter = router({
       }))
       .mutation(async ({ input, ctx }) => {
         // The parent must be one of THIS tutor's trial students
-        const rows: any[] = await db.getSessionsByTutorId(ctx.user.id, { limit: 2000 });
+        let recipientEmail = '';
+        let recipientKey = String(input.parentId ?? '');
+        if (input.acuityId) {
+          const { getNoAccountTrialsForTutor } = await import('./acuity-sync');
+          const mine = (await getNoAccountTrialsForTutor(ctx.user.id)).find((t) => t.acuityId === input.acuityId);
+          if (!mine) {
+            throw new TRPCError({ code: 'FORBIDDEN', message: 'This is not one of your trial students' });
+          }
+          recipientEmail = (mine.parentEmail || '').split(/[;,\s]+/).filter((e) => e.includes('@')).join(', ');
+          recipientKey = 'acuity-' + input.acuityId;
+        }
+        const rows: any[] = input.acuityId ? [] : await db.getSessionsByTutorId(ctx.user.id, { limit: 2000 });
         const allowed = rows.some((row) => {
           const s = row.session || row;
           return s.isTrial && s.parentId === input.parentId;
         });
-        if (!allowed) {
+        if (!allowed && !input.acuityId) {
           throw new TRPCError({ code: 'FORBIDDEN', message: 'This is not one of your trial students' });
         }
-        const parent: any = await db.getUserById(input.parentId);
+        const parent: any = input.acuityId ? { email: recipientEmail, firstName: '' } : await db.getUserById(input.parentId as number);
         if (!parent?.email) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'Parent email not found' });
         }
@@ -2739,7 +2808,7 @@ export const appRouter = router({
           try {
             const fsp = await import('fs/promises');
             await fsp.mkdir('uploads/trial-reports', { recursive: true });
-            const fname = `report-${input.parentId}-${Date.now()}.pdf`;
+            const fname = `report-${recipientKey}-${Date.now()}.pdf`;
             await fsp.writeFile(`uploads/trial-reports/${fname}`, pdf);
             devCopy = `/uploads/trial-reports/${fname}`;
           } catch {}
@@ -3013,6 +3082,7 @@ export const appRouter = router({
           status: t.scheduledAt > now ? "scheduled" : "completed",
                     isTrial: t.isTrial,
           noAccount: true,
+          acuityId: t.acuityId,
           studentFirstName: t.studentFirstName,
           studentLastName: t.studentLastName,
           courseTitle: t.courseTitle,

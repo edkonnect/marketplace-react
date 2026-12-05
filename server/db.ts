@@ -5165,6 +5165,55 @@ export async function saveTrialIntakeDetails(userId: number, data: {
     return false;
   }
 }
+export async function getNoAccountTrialIntakes(acuityIds: string[]) {
+  const result = new Map<string, any>();
+  const db = await getDb();
+  if (!db || acuityIds.length === 0) return result;
+  const { satTrialIntake } = await import("../drizzle/schema");
+  const { inArray } = await import("drizzle-orm");
+  try {
+    const rows = await db.select().from(satTrialIntake).where(inArray(satTrialIntake.acuityId, acuityIds));
+    for (const r of rows) result.set(r.acuityId, r);
+  } catch (error) {
+    console.error("[Database] Failed to load no-account trial intakes:", error);
+  }
+  return result;
+}
+
+export async function saveNoAccountTrialIntake(data: {
+  acuityId: string;
+  tutorId: number;
+  parentEmail: string | null;
+  studentFirstName: string | null;
+  studentLastName: string | null;
+  details: string;
+}) {
+  const db = await getDb();
+  if (!db) return false;
+  const { satTrialIntake } = await import("../drizzle/schema");
+  const { eq } = await import("drizzle-orm");
+  const values = {
+    tutorId: data.tutorId,
+    parentEmail: data.parentEmail,
+    studentFirstName: data.studentFirstName,
+    studentLastName: data.studentLastName,
+    details: data.details,
+    savedAt: new Date(),
+  };
+  try {
+    const existing = await db.select().from(satTrialIntake).where(eq(satTrialIntake.acuityId, data.acuityId)).limit(1);
+    if (existing.length > 0) {
+      await db.update(satTrialIntake).set(values).where(eq(satTrialIntake.acuityId, data.acuityId));
+    } else {
+      await db.insert(satTrialIntake).values({ acuityId: data.acuityId, ...values });
+    }
+    return true;
+  } catch (error) {
+    console.error("[Database] Failed to save no-account trial intake:", error);
+    return false;
+  }
+}
+
 export async function getAllTrialReminders() {
   const db = await getDb();
   if (!db) return [];

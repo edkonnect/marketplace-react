@@ -205,6 +205,7 @@ export function TrialIntakeDialog({
     ].filter(([, v]) => v).map(([label, v]) => ({ label, value: fmt(v) }));
     return {
       parentId: s.parentId,
+      acuityId: s.acuityId,
       studentName,
       courseTitle: courseTitle || undefined,
       sessionDate: sessionDateStr || undefined,
@@ -301,14 +302,14 @@ export function TrialIntakeDialog({
             {/* Transcript summary */}
             <div className="rounded-md border p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-semibold">Session summary (from transcript)</p>
+                <div><p className="font-semibold">Session summary (from transcript)</p>{!!s.acuityId && <p className="text-xs text-muted-foreground">Auto-summary is available only when the parent has an account. Please type the summary.</p>}</div>
                 {onGenerateSummary && (
-                  <Button type="button" size="sm" variant="outline" onClick={generateSummary} disabled={genBusy}>
+                  <Button type="button" size="sm" variant="outline" onClick={generateSummary} disabled={genBusy || !!s.acuityId}>
                     {genBusy ? "Summarising..." : "Summarise the session"}
                   </Button>
                 )}
               </div>
-              <Textarea rows={6} placeholder="Generate from the Zoom transcript, or type your own summary" value={assess.summary || ""} onChange={(e) => setAssess((p) => ({ ...p, summary: e.target.value }))} />
+              <Textarea rows={6} placeholder={s.acuityId ? "Type your summary of the session" : "Generate from the Zoom transcript, or type your own summary"} value={assess.summary || ""} onChange={(e) => setAssess((p) => ({ ...p, summary: e.target.value }))} />
             </div>
 
             {/* Observation rubric */}
