@@ -7,6 +7,7 @@ import { LOGIN_PATH } from "@/const";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { TopicChips, splitTopics } from "@/components/SessionTopicsPicker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, BookOpen, TrendingUp, UserCheck, GraduationCap, Download, X, BarChart3, Trash2, FolderOpen, FileText, Upload, Search } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -1366,7 +1367,8 @@ const [sentReminders, setSentReminders] = useState<Record<string, Date>>({});
                                 <p><span className="font-medium text-foreground">Parent:</span> {session.parentName} ({session.parentEmail})</p>
                                 <p><span className="font-medium text-foreground">Tutor:</span> {session.tutorName}</p>
                                 <p><span className="font-medium text-foreground">Duration:</span> {session.duration} minutes</p>
-                                {session.feedbackFromTutor && <p className="mt-2"><span className="font-medium text-foreground">Tutor Notes:</span> {session.feedbackFromTutor}</p>}
+                                {session.feedbackFromTutor && <p className="mt-2"><span className="font-medium text-foreground">Tutor Notes:</span> {splitTopics(session.feedbackFromTutor).text}</p>}
+          {session.feedbackFromTutor && splitTopics(session.feedbackFromTutor).labels.length > 0 && <div className="mt-1"><TopicChips labels={splitTopics(session.feedbackFromTutor).labels} /></div>}
                               </div>
                             </div>
                           </div>

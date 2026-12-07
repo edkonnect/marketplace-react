@@ -4,6 +4,7 @@ import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { TopicChips, splitTopics } from "@/components/SessionTopicsPicker";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SessionNotesView } from "@/components/SessionNotesView";
@@ -273,8 +274,9 @@ export default function SessionNotesHistory() {
                             </div>
                           )}
                           <p className="text-sm text-foreground whitespace-pre-wrap">
-                            {note.progressSummary}
+                            {splitTopics(note.progressSummary).text}
                           </p>
+                          <div className="mt-2"><TopicChips labels={splitTopics(note.progressSummary).labels} /></div>
                         </CardContent>
                       </Card>
                     ))}

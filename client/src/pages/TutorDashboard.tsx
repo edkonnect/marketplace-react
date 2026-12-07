@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
+import { SessionTopicsPicker, TopicChips, splitTopics, joinTopics } from "@/components/SessionTopicsPicker";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -576,6 +577,7 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [selectedSessionJoinUrl, setSelectedSessionJoinUrl] = useState<string | null>(null);
   const [selectedSessionScheduledAt, setSelectedSessionScheduledAt] = useState<number | null>(null);
+  const [selectedSessionCourseTitle, setSelectedSessionCourseTitle] = useState<string | null>(null);
   const [completionType, setCompletionType] = useState<"completed" | "no_show">("completed");
   const [completionNotes, setCompletionNotes] = useState("");
   const [selectedYear, setSelectedYear] = useState<string>("all");
@@ -703,13 +705,20 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
   // Populated only when >1 recording instances exist — drives the picker modal
   const [recordingInstances, setRecordingInstances] = useState<Array<{ uuid: string; startTime: string; durationMinutes: number; hasTranscript: boolean }>>([]);
 
+  const topicLabelsFor = (id: number, map: Record<number, string>): string[] => {
+    const cur = map[id];
+    if (cur !== undefined) return splitTopics(cur).labels;
+    const s = (filteredHistorySessions as any[]).find((x: any) => x.id === id);
+    return splitTopics(s?.feedbackFromTutor).labels;
+  };
+
   const summarizeMutation = trpc.ai.summarizeText.useMutation({
     onSuccess: (data) => {
       if (summarizingSessionId !== null) {
         // Regular in-page summarize (not from modal)
         setSessionNotes((prev) => ({
           ...prev,
-          [summarizingSessionId]: data.summary,
+          [summarizingSessionId]: joinTopics(data.summary, topicLabelsFor(summarizingSessionId, prev)),
         }));
         setSummarizingSessionId(null);
         toast.success("Notes summarized successfully!");
@@ -885,13 +894,13 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
         // Update the feedbackFromTutor field so it appears in manual notes
         updateSessionMutation.mutate({
           id: variables.sessionId,
-          feedbackFromTutor: formattedNotes
+          feedbackFromTutor: joinTopics(formattedNotes, topicLabelsFor(variables.sessionId, sessionNotes))
         });
 
         // Also update the local session notes state
         setSessionNotes((prev) => ({
           ...prev,
-          [variables.sessionId]: formattedNotes,
+          [variables.sessionId]: joinTopics(formattedNotes, topicLabelsFor(variables.sessionId, prev)),
         }));
       }
 
@@ -1062,10 +1071,11 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
     }
   };
 
-  const handleOpenCompletionDialog = (sessionId: number, existingNotes?: string | null, joinUrl?: string | null, scheduledAt?: number | null) => {
+  const handleOpenCompletionDialog = (sessionId: number, existingNotes?: string | null, joinUrl?: string | null, scheduledAt?: number | null, courseTitle?: string | null) => {
     setSelectedSessionId(sessionId);
     setSelectedSessionJoinUrl(joinUrl || null);
     setSelectedSessionScheduledAt(scheduledAt ?? null);
+    setSelectedSessionCourseTitle(courseTitle ?? null);
     setCompletionNotes(existingNotes || "");
     setCompletionType("completed");
     setCompletionDialogOpen(true);
@@ -1102,7 +1112,7 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
         if (completionType === "completed" && joinUrl) {
           setSessionNotes((prev) => ({
             ...prev,
-            [sessionId]: "Transcript being fetched to process...",
+            [sessionId]: joinTopics("Transcript being fetched to process...", splitTopics(completionNotes).labels),
           }));
           handleFetchTranscript(sessionId, joinUrl, scheduledAt);
         }
@@ -1216,9 +1226,9 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
   const handleUseThisSummary = () => {
     if (!transcriptModal?.summary) return;
     const { sessionId, summary } = transcriptModal;
-    setSessionNotes((prev) => ({ ...prev, [sessionId]: summary }));
+    setSessionNotes((prev) => ({ ...prev, [sessionId]: joinTopics(summary, topicLabelsFor(sessionId, prev)) }));
     updateSessionMutation.mutate(
-      { id: sessionId, feedbackFromTutor: summary },
+      { id: sessionId, feedbackFromTutor: joinTopics(summary, topicLabelsFor(sessionId, sessionNotes)) },
       { onSuccess: () => { setTranscriptModal(null); toast.success("Session notes saved!"); } }
     );
   };
@@ -2304,7 +2314,7 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
                                   <div className="flex flex-wrap gap-2">
                                     <Button
                                       size="sm"
-                                      onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl, session.scheduledAt)}
+                                      onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl, session.scheduledAt, (session as any).courseTitle || (session as any).courseSubject)}
                                       disabled={updateSessionMutation.isPending}
                                     >
                                       Complete Session
@@ -2324,16 +2334,22 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
                                             Session Notes
                                           </Label>
                                         <Textarea
-                                          value={noteValue}
+                                          value={splitTopics(noteValue).text}
                                           onChange={(e) =>
                                             setSessionNotes((prev) => ({
                                               ...prev,
-                                              [session.id]: e.target.value,
+                                              [session.id]: joinTopics(e.target.value, splitTopics(noteRaw).labels),
                                             }))
                                           }
                                           placeholder="What did you cover today? How did the student perform? Any homework assigned?"
                                           className="bg-white dark:bg-gray-900 min-h-[100px] text-sm"
                                         />
+                                        <SessionTopicsPicker
+                                          courseTitle={(session as any).courseTitle || (session as any).courseSubject}
+                                          selected={splitTopics(noteRaw).labels}
+                                          onChange={(labels) => setSessionNotes((prev) => ({ ...prev, [session.id]: joinTopics(splitTopics(noteValue).text, labels) }))}
+                                        />
+                                        <TopicChips labels={splitTopics(session.feedbackFromTutor).labels} />
                                         <div className="flex flex-wrap gap-2">
                                           <Button size="sm" onClick={saveNotes} disabled={updateSessionMutation.isPending || noteRaw === (session.feedbackFromTutor ?? "")}>
                                             <FileText className="w-3 h-3 mr-1" />
@@ -2807,12 +2823,20 @@ const trendNext6 = (sessionTrend ?? []).slice(7).reduce((s, d) => s + d.total, 0
                     ? "Add notes or summary about the session..."
                     : "E.g., Please complete Chapter 5 exercises before the next session..."
                 }
-                value={completionNotes}
-                onChange={(e) => setCompletionNotes(e.target.value)}
+                value={splitTopics(completionNotes).text}
+                onChange={(e) => setCompletionNotes(joinTopics(e.target.value, splitTopics(completionNotes).labels))}
                 rows={6}
                 className="resize-y overflow-y-auto max-h-64"
               />
             </div>
+
+            {completionType === "completed" && (
+              <SessionTopicsPicker
+                courseTitle={selectedSessionCourseTitle}
+                selected={splitTopics(completionNotes).labels}
+                onChange={(labels) => setCompletionNotes(joinTopics(splitTopics(completionNotes).text, labels))}
+              />
+            )}
 
             {/* No-show information */}
             {completionType === "no_show" && (

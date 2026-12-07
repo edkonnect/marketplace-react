@@ -2701,7 +2701,7 @@ export const appRouter = router({
         const row = saved.get(t.acuityId);
         let d: any = {};
         try { d = row?.details ? JSON.parse(row.details) : {}; } catch {}
-        const student: any = { acuityId: t.acuityId, isCompleted: !!row?.savedAt, interestType: null, targetScoreRange: null, plannedTestMonth: null };
+        const student: any = { acuityId: t.acuityId, isCompleted: !!row?.savedAt, hasEmail: (t.parentEmail || '').includes('@'), interestType: null, targetScoreRange: null, plannedTestMonth: null };
         for (const k of fields) student[k] = d[k] ?? '';
         return student;
       });
@@ -2785,7 +2785,7 @@ export const appRouter = router({
         }
         const parent: any = input.acuityId ? { email: recipientEmail, firstName: '' } : await db.getUserById(input.parentId as number);
         if (!parent?.email) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'Parent email not found' });
+          throw new TRPCError({ code: 'NOT_FOUND', message: input.acuityId ? 'No parent email in Acuity for this booking' : 'Parent email not found' });
         }
 
         const { generateTrialReportPDF } = await import('./pdf/trial-report-pdf');

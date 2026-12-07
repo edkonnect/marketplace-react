@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { TopicChips, splitTopics } from "@/components/SessionTopicsPicker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileText, Search, X, Download, AlertCircle, ChevronDown, ChevronRight } from "lucide-react";
 
@@ -640,7 +641,8 @@ export function AdminSessionNotes() {
                         </td>
                         <td className="py-3 pr-4 whitespace-nowrap text-muted-foreground">{s.parentEmail || "—"}</td>
                         <td className="py-3 max-w-sm">
-                          <p className="whitespace-pre-wrap text-xs leading-relaxed">{s.feedbackFromTutor}</p>
+                          <p className="whitespace-pre-wrap text-xs leading-relaxed">{splitTopics(s.feedbackFromTutor).text}</p>
+                          <div className="mt-2"><TopicChips labels={splitTopics(s.feedbackFromTutor).labels} /></div>
                         </td>
                       </tr>
                     );

@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { TopicChips, splitTopics } from "@/components/SessionTopicsPicker";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -1756,8 +1757,9 @@ export default function ParentDashboard() {
                                   </div>
                                   <div className="pl-4 border-l-2 border-blue-300 dark:border-blue-700">
                                     <p className="text-sm text-blue-900 dark:text-blue-50 leading-relaxed whitespace-pre-wrap break-words">
-                                      {renderBoldMarkdown(session.feedbackFromTutor)}
+                                      {renderBoldMarkdown(splitTopics(session.feedbackFromTutor).text)}
                                     </p>
+                                    <div className="mt-2"><TopicChips labels={splitTopics(session.feedbackFromTutor).labels} /></div>
                                   </div>
                                 </div>
                               </div>

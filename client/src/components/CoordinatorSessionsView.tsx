@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { Card, CardContent } from "./ui/card";
 import { Badge } from "./ui/badge";
+import { TopicChips, splitTopics } from "@/components/SessionTopicsPicker";
 import { Skeleton } from "./ui/skeleton";
 import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
@@ -164,8 +165,9 @@ export function CoordinatorSessionsView({
                       </span>
                       <div className="pl-4 border-l-2 border-blue-300 dark:border-blue-700">
                         <p className="text-sm text-blue-900 dark:text-blue-50 leading-relaxed whitespace-pre-wrap break-words">
-                          {session.feedbackFromTutor}
+                          {splitTopics(session.feedbackFromTutor).text}
                         </p>
+                        <div className="mt-2"><TopicChips labels={splitTopics(session.feedbackFromTutor).labels} /></div>
                       </div>
                     </div>
                   </div>

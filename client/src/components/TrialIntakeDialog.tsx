@@ -432,7 +432,7 @@ export function TrialIntakeDialog({
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setShowReport(false)}>Back to edit</Button>
               <Button variant="outline" onClick={onClose}>Close</Button>
-              <Button onClick={handleSend} disabled={sending || !onSendReport || !(isSaved || (!!s.isCompleted && snapshot === initialSnapshot))}>{sending ? "Sending..." : "Send to parent"}</Button>
+              <Button onClick={handleSend} disabled={sending || !onSendReport || (!!s.acuityId && s.hasEmail === false) || !(isSaved || (!!s.isCompleted && snapshot === initialSnapshot))}>{sending ? "Sending..." : "Send to parent"}</Button>{!!s.acuityId && s.hasEmail === false && <span className="text-xs text-red-600">No parent email in Acuity for this booking</span>}
             </div>
           </div>
         )}

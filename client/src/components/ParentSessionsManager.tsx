@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { TopicChips, splitTopics } from "@/components/SessionTopicsPicker";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, Clock, Video, ChevronDown, ChevronUp, FileText } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -225,8 +226,9 @@ export function ParentSessionsManager({
                           </span>
                           <div className="pl-4 border-l-2 border-blue-300 dark:border-blue-700">
                             <p className="text-sm text-blue-900 dark:text-blue-50 leading-relaxed whitespace-pre-wrap break-words">
-                              {session.feedbackFromTutor}
+                              {splitTopics(session.feedbackFromTutor).text}
                             </p>
+                            <div className="mt-2"><TopicChips labels={splitTopics(session.feedbackFromTutor).labels} /></div>
                           </div>
                         </div>
                       </div>

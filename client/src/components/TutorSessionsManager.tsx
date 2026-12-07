@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SessionTopicsPicker, TopicChips, splitTopics, joinTopics } from "@/components/SessionTopicsPicker";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -17,7 +18,7 @@ interface TutorSessionsManagerProps {
   upcomingSessions: any[];
   sessionNotes: Record<number, string>;
   setSessionNotes: React.Dispatch<React.SetStateAction<Record<number, string>>>;
-  handleOpenCompletionDialog: (sessionId: number, feedbackFromTutor?: string | null, joinUrl?: string | null) => void;
+  handleOpenCompletionDialog: (sessionId: number, feedbackFromTutor?: string | null, joinUrl?: string | null, scheduledAt?: number | null, courseTitle?: string | null) => void;
   updateSessionMutation: any;
   canComplete: (session: any) => boolean;
   statusVariant: (status?: string | null) => "default" | "secondary" | "outline" | "destructive";
@@ -635,7 +636,7 @@ export function TutorSessionsManager({
                       <div className="flex flex-wrap gap-2">
                         <Button
                           size="sm"
-                          onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl)}
+                          onClick={() => handleOpenCompletionDialog(session.id, session.feedbackFromTutor, session.joinUrl, undefined, session.courseTitle)}
                           disabled={updateSessionMutation.isPending}
                         >
                           Complete Session
@@ -649,16 +650,22 @@ export function TutorSessionsManager({
                       <div className="space-y-2">
                         <Label>Session Notes (visible to parent)</Label>
                         <Textarea
-                          value={noteValue}
+                          value={splitTopics(noteValue).text}
                           onChange={(e) =>
                             setSessionNotes((prev) => ({
                               ...prev,
-                              [session.id]: e.target.value,
+                              [session.id]: joinTopics(e.target.value, splitTopics(noteValue).labels),
                             }))
                           }
                           placeholder="Add notes/summary for the student"
                           className="min-h-[100px]"
                         />
+                        <SessionTopicsPicker
+                          courseTitle={session.courseTitle}
+                          selected={splitTopics(noteValue).labels}
+                          onChange={(labels) => setSessionNotes((prev) => ({ ...prev, [session.id]: joinTopics(splitTopics(noteValue).text, labels) }))}
+                        />
+                        <TopicChips labels={splitTopics(session.feedbackFromTutor).labels} />
                         <div className="flex flex-wrap gap-2">
                           <Button
                             size="sm"
