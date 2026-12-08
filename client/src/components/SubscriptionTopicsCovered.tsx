@@ -13,19 +13,12 @@ export function SubscriptionTopicsCovered({
   if (!isSatCourse(courseTitle)) return null;
   const groups = topicGroupsFor(courseTitle);
 
-  const done = (sessions || [])
+  const covered = new Set<string>();
+  (sessions || [])
     .filter((s) => s.subscriptionId === subscriptionId && s.status === "completed")
-    .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
-
-  const covered = new Map<string, string[]>();
-  done.forEach((s, i) => {
-    const when = new Date(s.scheduledAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    splitTopics(s.feedbackFromTutor).labels.forEach((label) => {
-      const arr = covered.get(label) || [];
-      arr.push(`Session ${i + 1} (${when})`);
-      covered.set(label, arr);
+    .forEach((s) => {
+      splitTopics(s.feedbackFromTutor).labels.forEach((label) => covered.add(label));
     });
-  });
 
   return (
     <div className="rounded-lg border border-border/60 bg-background p-3 space-y-3">
@@ -41,16 +34,11 @@ export function SubscriptionTopicsCovered({
           return (
             <div key={grp.section} className="space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">{grp.section}</p>
-              {items.map((it) => (
-                <div key={it.key} className="flex flex-col gap-1 text-sm sm:flex-row sm:items-start sm:justify-between">
-                  <span className="font-medium">{it.label}</span>
-                  <div className="flex flex-wrap gap-1">
-                    {(covered.get(it.label) || []).map((h) => (
-                      <Badge key={h} variant="outline" className="border-blue-400 bg-blue-50 text-xs text-blue-800">{h}</Badge>
-                    ))}
-                  </div>
-                </div>
-              ))}
+              <div className="flex flex-wrap gap-1">
+                {items.map((it) => (
+                  <Badge key={it.key} variant="outline" className="border-blue-400 bg-blue-50 text-xs text-blue-800">{it.label}</Badge>
+                ))}
+              </div>
             </div>
           );
         })
