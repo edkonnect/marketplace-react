@@ -224,11 +224,11 @@ export function ParentSessionsManager({
                           <span className="text-base font-semibold text-blue-900 dark:text-blue-100 block">
                             Session Summary
                           </span>
+                          <TopicChips labels={splitTopics(session.feedbackFromTutor).labels} />
                           <div className="pl-4 border-l-2 border-blue-300 dark:border-blue-700">
                             <p className="text-sm text-blue-900 dark:text-blue-50 leading-relaxed whitespace-pre-wrap break-words">
                               {splitTopics(session.feedbackFromTutor).text}
                             </p>
-                            <div className="mt-2"><TopicChips labels={splitTopics(session.feedbackFromTutor).labels} /></div>
                           </div>
                         </div>
                       </div>

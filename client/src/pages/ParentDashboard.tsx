@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TopicChips, splitTopics } from "@/components/SessionTopicsPicker";
+import { SubscriptionTopicsCovered } from "@/components/SubscriptionTopicsCovered";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -1262,6 +1263,8 @@ export default function ParentDashboard() {
                                   </div>
                                 </div>
 
+                                <SubscriptionTopicsCovered courseTitle={course.title} subscriptionId={subscription.id} sessions={sessionHistory || []} />
+
                                 {subscription.paymentPlan === "installment" && subscription.paymentStatus === "paid" && !!nextBillingDate && !isNaN(nextBillingDate) && (subscription as any).installmentsPaidCount < (subscription.numberOfInstallments ?? 3) && (
                                   <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm dark:border-blue-900 dark:bg-blue-950/20">
                                     <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -1748,6 +1751,7 @@ export default function ParentDashboard() {
                                 <div className="flex-1 space-y-2">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="text-base font-semibold text-blue-900 dark:text-blue-100">Session Summary</span>
+                                    <TopicChips labels={splitTopics(session.feedbackFromTutor).labels} />
                                     {noteAlerts[session.id] && (
                                       <Badge variant="default" className="text-xs flex items-center gap-1 bg-green-500 hover:bg-green-600">
                                         <span className="inline-block h-2 w-2 rounded-full bg-white animate-pulse" />
@@ -1759,7 +1763,6 @@ export default function ParentDashboard() {
                                     <p className="text-sm text-blue-900 dark:text-blue-50 leading-relaxed whitespace-pre-wrap break-words">
                                       {renderBoldMarkdown(splitTopics(session.feedbackFromTutor).text)}
                                     </p>
-                                    <div className="mt-2"><TopicChips labels={splitTopics(session.feedbackFromTutor).labels} /></div>
                                   </div>
                                 </div>
                               </div>

@@ -273,10 +273,10 @@ export default function SessionNotesHistory() {
                               <span>{note.courseSubject}</span>
                             </div>
                           )}
+                          <TopicChips labels={splitTopics(note.progressSummary).labels} />
                           <p className="text-sm text-foreground whitespace-pre-wrap">
                             {splitTopics(note.progressSummary).text}
                           </p>
-                          <div className="mt-2"><TopicChips labels={splitTopics(note.progressSummary).labels} /></div>
                         </CardContent>
                       </Card>
                     ))}
