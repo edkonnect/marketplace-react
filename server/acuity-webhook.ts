@@ -16,9 +16,9 @@ import type { Request, Response } from "express";
 import crypto from "crypto";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { sessions, subscriptions, users } from "../drizzle/schema";
+import { sessions, subscriptions, users, courses } from "../drizzle/schema";
 import { splitEmails } from "./acuity-maps";
-import { upsertAcuitySession, type AcuityAppt, type AcuityLookups } from "./acuity-upsert";
+import { upsertAcuitySession, subjectOf, type AcuityAppt, type AcuityLookups } from "./acuity-upsert";
 
 const ACUITY_USER_ID = process.env.ACUITY_USER_ID!;
 const ACUITY_API_KEY = process.env.ACUITY_API_KEY!;
@@ -104,14 +104,22 @@ export async function upsertAcuityAppointment(apt: AcuityAppointment): Promise<v
   const parentId = Object.values(parentEmailToId)[0];
   if (parentId) {
     const subRows = await db
-      .select({ id: subscriptions.id, courseId: subscriptions.courseId, studentFirstName: subscriptions.studentFirstName, status: subscriptions.status })
+      .select({ id: subscriptions.id, courseId: subscriptions.courseId, studentFirstName: subscriptions.studentFirstName, status: subscriptions.status, courseTitle: courses.title })
       .from(subscriptions)
+      .leftJoin(courses, eq(courses.id, subscriptions.courseId))
       .where(sql`${subscriptions.parentId} = ${parentId}`);
     for (const s of subRows) {
       const student = (s.studentFirstName || "").trim().toLowerCase();
       if (!student) continue;
       subByParentCourseStudent[`${parentId}-${s.courseId}-${student}`] = s.id;
-      if (s.status === "active") (subsByParentStudent[`${parentId}-${student}`] ??= []).push(s.id);
+      if (s.status === "active") {
+        (subsByParentStudent[`${parentId}-${student}`] ??= []).push(s.id);
+        const subj = subjectOf(s.courseTitle);
+        if (subj) {
+          const k3 = `${parentId}-${student}-${subj}`;
+          if (!subByParentCourseStudent[k3] || s.id > subByParentCourseStudent[k3]) subByParentCourseStudent[k3] = s.id;
+        }
+      }
     }
   }
 

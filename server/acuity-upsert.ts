@@ -51,6 +51,13 @@ export type AcuityAppt = {
 };
 
 /** Pre-built lookups so the batch sync doesn't query per-row. */
+export function subjectOf(text: string | null | undefined): "math" | "english" | null {
+  const t = (text || "").toLowerCase();
+  if (/\bmath/.test(t)) return "math";
+  if (/\benglish\b/.test(t)) return "english";
+  return null;
+}
+
 export type AcuityLookups = {
   /** lowercased parent email -> user id */
   parentEmailToId: Record<string, number>;
@@ -129,6 +136,10 @@ export function resolveAcuityAppt(
     if (subscriptionId == null) {
       const mine = lookups.subsByParentStudent?.[`${parentId}-${studentFirstName.toLowerCase()}`];
       if (mine && mine.length === 1) subscriptionId = mine[0];
+      if (subscriptionId == null) {
+        const subj = subjectOf((appt as any).type);
+        if (subj) subscriptionId = lookups.subByParentCourseStudent[`${parentId}-${studentFirstName.toLowerCase()}-${subj}`] ?? null;
+      }
     }
   }
   return {

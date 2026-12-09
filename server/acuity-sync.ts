@@ -17,7 +17,7 @@ import { getDb } from "./db";
 import { users, subscriptions, courses, acuityEmailAliases } from "../drizzle/schema";
 import { eq, sql } from "drizzle-orm";
 import { CALENDAR_TO_TUTOR, APPT_TYPE_TO_COURSE, splitEmails, extractZoomUrl, toIst, TRIAL_APPOINTMENT_TYPES } from "./acuity-maps";
-import { upsertAcuitySession, resolveAcuityAppt, type AcuityAppt, type AcuityLookups } from "./acuity-upsert";
+import { upsertAcuitySession, resolveAcuityAppt, subjectOf, type AcuityAppt, type AcuityLookups } from "./acuity-upsert";
 import { ENV } from "./_core/env";
 
 const ACUITY_BASE = "https://acuityscheduling.com/api/v1";
@@ -54,8 +54,10 @@ async function buildLookups(database: NonNullable<Awaited<ReturnType<typeof getD
       courseId: subscriptions.courseId,
       studentFirstName: subscriptions.studentFirstName,
       status: subscriptions.status,
+      courseTitle: courses.title,
     })
-    .from(subscriptions);
+    .from(subscriptions)
+    .leftJoin(courses, eq(courses.id, subscriptions.courseId));
 
     const subByParentCourseStudent: Record<string, number> = {};
   const subsByParentStudent: Record<string, number[]> = {};
@@ -67,6 +69,11 @@ async function buildLookups(database: NonNullable<Awaited<ReturnType<typeof getD
     if (s.status === "active") {
       const k2 = `${s.parentId}-${student}`;
       (subsByParentStudent[k2] ??= []).push(s.id);
+      const subj = subjectOf(s.courseTitle);
+      if (subj) {
+        const k3 = `${s.parentId}-${student}-${subj}`;
+        if (!subByParentCourseStudent[k3] || s.id > subByParentCourseStudent[k3]) subByParentCourseStudent[k3] = s.id;
+      }
     }
   }
 
