@@ -364,6 +364,8 @@ export default function ParentDashboard() {
   const activeSubscriptions = subscriptions?.filter(s => s.subscription.status === "active") || [];
   const inactiveSubscriptions = subscriptions?.filter(s => s.subscription.status !== "active") || [];
  const completedSessions = sessionHistory?.filter(s => s.status === "completed") || [];
+ const completedTrialCount = completedSessions.filter(s => Boolean(s.isTrial)).length;
+ const completedRegularCount = completedSessions.length - completedTrialCount;
   const cancelledSessions = sessionHistory?.filter(s => s.status === "cancelled") || [];
 
   const [selectedHistoryStudent, setSelectedHistoryStudent] = useState<string>("all");
@@ -1012,18 +1014,25 @@ export default function ParentDashboard() {
                 <CardDescription>Completed Sessions</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center">
-                    <Clock className="w-5 h-5 text-success" />
-                  </div>
-                  <div>
-                    <span className="text-3xl font-bold">{completedSessions.length}</span>
-                    {cancelledSessions.length > 0 && (
-                      <p className="text-xs text-muted-foreground mt-0.5">{cancelledSessions.length} cancelled</p>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
+  <div className="grid grid-cols-3 divide-x divide-border text-center">
+    <div>
+      <p className="text-xs text-foreground">Trial</p>
+      <p className="text-xl font-semibold text-foreground">{completedTrialCount}</p>
+    </div>
+    <div>
+      <p className="text-xs text-foreground">Regular</p>
+      <p className="text-xl font-semibold text-foreground">{completedRegularCount}</p>
+    </div>
+    <div>
+      <p className="text-xs text-foreground">Cancelled</p>
+      <p className="text-xl font-semibold text-foreground">{cancelledSessions.length}</p>
+    </div>
+  </div>
+  <div className="mt-3 flex items-center justify-between border-t border-border pt-2">
+    <div className="flex items-center gap-2"><div className="rounded-lg bg-muted p-2"><Clock className="h-4 w-4 text-foreground" /></div><span className="text-sm text-foreground">Total completed</span></div>
+    <span className="text-2xl font-bold">{completedSessions.length}</span>
+  </div>
+</CardContent>
             </Card>
 
             <Card>
