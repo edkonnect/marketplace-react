@@ -8,7 +8,7 @@
  *   never sends a parent/student id, so one family can never see another family's data.
  * - The bot reads session transcripts only through getSessionTranscript (parent's own sessions, name-matched, capped). It never reads rubric grades, tutor evaluations, or quiz answers.
  */
-import { GoogleGenerativeAI, type FunctionDeclaration } from "@google/generative-ai";
+import { GoogleGenerativeAI, type Content, type FunctionDeclaration } from "@google/generative-ai";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -1533,13 +1533,19 @@ export const parentChatRouter = router({
           // thinkingBudget 0 = answer straight away (much faster); the lookups do the real work
           generationConfig: { temperature: 0.3, thinkingConfig: { thinkingBudget: 0 } } as any,
         });
-        const chat = model.startChat({ history });
+        // NOTE: we build the conversation ourselves instead of using model.startChat(),
+        // because ChatSession sends tool results with role "function", which the Gemini API
+        // now rejects ("Role 'function' is not supported"). Tool results go back as role "user".
+        const contents: Content[] = [...history, { role: "user", parts: [{ text: userText }] }];
         const toolLog: { name: string; data: unknown }[] = [];
 
-        let result = await chat.sendMessage(userText);
+        let result = await model.generateContent({ contents });
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
           const calls = result.response.functionCalls();
           if (!calls || calls.length === 0) break;
+
+          // Keep the model's function-call turn in the conversation
+          contents.push({ role: "model", parts: result.response.candidates?.[0]?.content?.parts ?? [] });
 
           const responses = await Promise.all(
             calls.map(async (call) => {
@@ -1555,7 +1561,8 @@ export const parentChatRouter = router({
               return { functionResponse: { name: call.name, response: { result: JSON.parse(JSON.stringify(data ?? null)) } } };
             })
           );
-          result = await chat.sendMessage(responses);
+          contents.push({ role: "user", parts: responses });
+          result = await model.generateContent({ contents });
         }
 
         rememberFacts(ctx.user.id, toolLog);
