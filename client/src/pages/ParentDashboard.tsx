@@ -1013,26 +1013,7 @@ export default function ParentDashboard() {
               <CardHeader className="pb-3">
                 <CardDescription>Completed Sessions</CardDescription>
               </CardHeader>
-              <CardContent>
-  <div className="grid grid-cols-3 divide-x divide-border text-center">
-    <div>
-      <p className="text-xs text-foreground">Trial</p>
-      <p className="text-xl font-semibold text-foreground">{completedTrialCount}</p>
-    </div>
-    <div>
-      <p className="text-xs text-foreground">Regular</p>
-      <p className="text-xl font-semibold text-foreground">{completedRegularCount}</p>
-    </div>
-    <div>
-      <p className="text-xs text-foreground">Cancelled</p>
-      <p className="text-xl font-semibold text-foreground">{cancelledSessions.length}</p>
-    </div>
-  </div>
-  <div className="mt-3 flex items-center justify-between border-t border-border pt-2">
-    <div className="flex items-center gap-2"><div className="rounded-lg bg-muted p-2"><Clock className="h-4 w-4 text-foreground" /></div><span className="text-sm text-foreground">Total completed</span></div>
-    <span className="text-2xl font-bold">{completedSessions.length}</span>
-  </div>
-</CardContent>
+              <CardContent>                 <div className="flex flex-wrap gap-2">                   <div className="min-w-[4.25rem] flex-1 rounded-md bg-muted/50 px-2 py-1.5 text-center">                     <p className="text-[11px] leading-tight text-muted-foreground">Trial</p>                     <p className="text-xl font-semibold text-foreground">{completedTrialCount}</p>                   </div>                   <div className="min-w-[4.25rem] flex-1 rounded-md bg-muted/50 px-2 py-1.5 text-center">                     <p className="text-[11px] leading-tight text-muted-foreground">Regular</p>                     <p className="text-xl font-semibold text-foreground">{completedRegularCount}</p>                   </div>                   <div className="min-w-[4.25rem] flex-1 rounded-md bg-muted/50 px-2 py-1.5 text-center">                     <p className="text-[11px] leading-tight text-muted-foreground">Cancelled</p>                     <p className="text-xl font-semibold text-foreground">{cancelledSessions.length}</p>                   </div>                 </div>                 <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border pt-3">                   <div className="flex min-w-0 items-center gap-2">                     <div className="shrink-0 rounded-lg bg-success/10 p-2">                       <Clock className="h-4 w-4 text-success" />                     </div>                     <span className="text-sm leading-tight text-foreground">Total completed</span>                   </div>                   <span className="shrink-0 text-2xl font-bold">{completedSessions.length}</span>                 </div>               </CardContent>
             </Card>
 
             <Card>
