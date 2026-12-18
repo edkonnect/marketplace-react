@@ -181,6 +181,9 @@ function ParentFilesPanel() {
   );
 }
 
+// Manager request: hide the Complete Payment box. Set to false to show it again.
+const HIDE_COMPLETE_PAYMENT = true;
+
 export default function ParentDashboard() {
   const { user, isAuthenticated, loading, previousLastSignedIn } = useAuth();
   const parentTimezone = user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -1289,7 +1292,7 @@ export default function ParentDashboard() {
                                   </div>
                                 )}
 
-                                {subscription.paymentStatus === "pending" && (
+                                {!HIDE_COMPLETE_PAYMENT && subscription.paymentStatus === "pending" && (
                                   <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-3 dark:border-red-900 dark:bg-red-950/20">
                                     <p className="mb-2 text-sm text-red-900 dark:text-red-200">
                                       Payment is required to activate this enrollment.
