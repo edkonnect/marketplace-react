@@ -300,6 +300,11 @@ export const subscriptions = mysqlTable("subscriptions", {
   perSessionRateCents: int("perSessionRateCents"),
   customTotalSessions: int("customTotalSessions"), // Optional per-student override for total session count
   loyaltyDiscountApplied: boolean("loyaltyDiscountApplied").default(false).notNull(),
+  adminPaidAmount: decimal("adminPaidAmount", { precision: 10, scale: 2 }),
+  feeType: mysqlEnum("feeType", ["total", "monthly", "hourly"]),
+  feeAmount: decimal("feeAmount", { precision: 10, scale: 2 }),
+  adminTotalFee: decimal("adminTotalFee", { precision: 10, scale: 2 }),
+  adminDiscount: decimal("adminDiscount", { precision: 10, scale: 2 }),
   isMigrated: boolean("isMigrated").default(false).notNull(), // Flag for legacy-migrated subscriptions
   smsOptIn: boolean("smsOptIn").default(false).notNull(),
   smsConsentTimestamp: timestamp("smsConsentTimestamp"),

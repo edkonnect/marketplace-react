@@ -15,12 +15,17 @@ import { TimezoneSelector } from "@/components/TimezoneSelector";
 import { Badge } from "@/components/ui/badge";
 import { ImageCropModal } from "@/components/ImageCropModal";
 import Footer from "@/components/Footer";
+import { useIsIndianUser } from "@/hooks/useIsIndianUser";
+import { useExchangeRate } from "@/hooks/useExchangeRate";
+import { getFeeInfo, formatMoney } from "@/lib/feeDisplay";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
 
 export default function Settings() {
   const { user, isAuthenticated, loading } = useAuth();
+  const isIndian = useIsIndianUser();
+  const exchangeRate = useExchangeRate();
 
   // Basic info
   const [firstName, setFirstName] = useState("");
@@ -249,7 +254,7 @@ const { data: subscriptions } = trpc.subscription.mySubscriptions.useQuery(undef
 // Build enrolled students grouped by student
   const enrolledStudents = (() => {
     if (!subscriptions) return null;
-    const studentMap = new Map<string, { firstName: string; lastName: string; grade: string | null; courses: { title: string; status: string }[] }>();
+    const studentMap = new Map<string, { firstName: string; lastName: string; grade: string | null; courses: { title: string; status: string; fee: number; paid: number | null; reductionPct: number; feeText: string }[] }>();
     subscriptions
       .filter((s: any) => s.subscription?.studentFirstName || s.subscription?.studentLastName)
       .forEach((s: any) => {
@@ -263,7 +268,8 @@ const { data: subscriptions } = trpc.subscription.mySubscriptions.useQuery(undef
           });
         }
         if (s.course?.title) {
-          studentMap.get(key)!.courses.push({ title: s.course.title, status: s.subscription.status });
+          const info = getFeeInfo(s, isIndian, exchangeRate);
+          studentMap.get(key)!.courses.push({ title: s.course.title, status: s.subscription.status, fee: info.fee, paid: info.paid, reductionPct: info.reductionPct, feeText: (s.subscription as any).feeAmount == null ? "" : formatMoney(isIndian ? Math.round(Number((s.subscription as any).feeAmount) * exchangeRate) : Number((s.subscription as any).feeAmount), isIndian) + ((s.subscription as any).feeType === "hourly" ? " per session" : (s.subscription as any).feeType === "monthly" ? " per month" : " total") });
         }
       });
     return Array.from(studentMap.values());
@@ -554,9 +560,12 @@ const { data: subscriptions } = trpc.subscription.mySubscriptions.useQuery(undef
                                 <ChevronRight className="w-3 h-3 text-muted-foreground shrink-0" />
                                 <p className="text-xs text-foreground">{course.title}</p>
                               </div>
-                              <Badge variant={course.status === "active" ? "default" : "secondary"} className="capitalize text-xs h-5">
-                                {course.status}
-                              </Badge>
+                              <div className="flex items-center gap-3">
+                                {course.feeText && <span className="text-xs font-semibold">{course.feeText}</span>}
+<Badge variant={course.status === "active" ? "default" : "secondary"} className="capitalize text-xs h-5">
+                                  {course.status}
+                                </Badge>
+                              </div>
                             </div>
                           ))}
                         </div>

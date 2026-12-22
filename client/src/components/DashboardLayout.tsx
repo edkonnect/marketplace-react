@@ -38,6 +38,7 @@ import {
   MessageSquare,
   MessageSquareQuote,
   PanelLeft,
+  Receipt,
   RefreshCw,
   Share2,
   ShieldCheck,
@@ -54,6 +55,7 @@ export type AdminSection =
   | "analytics"
   | "users"
   | "enrollments"
+  | "fees"
   | "sessions"
   | "payout-requests"
   | "payments"
@@ -96,6 +98,7 @@ const navGroups: NavGroup[] = [
     items: [
       { icon: Users, label: "Users", section: "users" },
       { icon: BookOpen, label: "Enrollments", section: "enrollments" },
+      { icon: Receipt, label: "Fees", section: "fees" },
       { icon: CalendarDays, label: "Sessions", section: "sessions" },
       { icon: Wallet, label: "Payout Requests", section: "payout-requests" },
       { icon: FileText, label: "Session Notes", section: "session-notes" },

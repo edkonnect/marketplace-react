@@ -21,7 +21,7 @@ import { getTrialReminderEmail } from "./emails/email-templates";
 import { storagePut } from "./storage/storage";
 import { uploadProfileImageToS3, deleteProfileImageFromS3, uploadCourseFileToS3, deleteCourseFileFromS3, getCourseFilePresignedUrl } from "./storage/s3Storage";
 import crypto from "crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql as drizzleSql } from "drizzle-orm";
 import { subscriptions as subscriptionsTable, tutorProfiles, users } from "../drizzle/schema";
    import { checkTranscriptMatchesSession, listTranscriptSpeakers } from "./zoom/recording-match";
    import { hasOverlappingSession } from "./zoom/room-overlap";
@@ -4454,7 +4454,7 @@ const studentName = sessionName || subName || 'your child';
         if (parentUser?.stripeCustomerId) {
           try {
             const { listStripeInvoicesForCustomer } = await import("./payments/stripe");
-            const invoices = await listStripeInvoicesForCustomer(parentUser.stripeCustomerId, 24, invCurrency);
+            const invoices = await listStripeInvoicesForCustomer(parentUser.stripeCustomerId, 100, invCurrency);
 
             // Helper to extract subscription ID from new Invoice parent structure
             const getInvSubId = (inv: any): string | null => {
@@ -5600,6 +5600,16 @@ const studentName = sessionName || subName || 'your child';
           isSat,
           satDetails,
           packages,
+          fees: subscriptionRows
+            .filter(row => row.subscription.status !== "cancelled" || row.subscription.adminPaidAmount != null)
+            .map(row => ({
+              subscriptionId: row.subscription.id,
+              courseTitle: row.course.title,
+              studentName: [row.subscription.studentFirstName, row.subscription.studentLastName].filter(Boolean).join(" "),
+              status: row.subscription.status,
+              courseFee: Math.max(0, Number(row.course.price) - Number(row.subscription.discountAmount ?? 0) - Number(row.subscription.promoDiscountAmount ?? 0)),
+              paidAmount: row.subscription.adminPaidAmount == null ? null : Number(row.subscription.adminPaidAmount),
+            })),
           sessions: userSessions,
           reminders,
           summary: {
@@ -5611,6 +5621,103 @@ const studentName = sessionName || subName || 'your child';
             subjects: Array.from(subjectCounts.entries()).map(([subject, count]) => ({ subject, count })),
           },
         };
+      }),
+
+    getFeesList: adminProcedure.query(async () => {
+      const rows = await db.getAllSubscriptions();
+      return rows
+        .filter(({ subscription }) => subscription.status !== "cancelled" || subscription.adminPaidAmount != null)
+        .map(({ subscription, course, parent }) => ({
+          subscriptionId: subscription.id,
+          studentName: [subscription.studentFirstName, subscription.studentLastName].filter(Boolean).join(" ") || parent?.name || "—",
+          parentName: parent?.name || "",
+          parentEmail: parent?.email || "",
+          courseTitle: course?.title || "Unknown Course",
+          status: subscription.status,
+          courseFee: Math.max(0, Number(course?.price ?? 0) - Number(subscription.discountAmount ?? 0) - Number(subscription.promoDiscountAmount ?? 0)),
+          paidAmount: subscription.adminPaidAmount == null ? null : Number(subscription.adminPaidAmount),
+          feeType: subscription.feeType,
+          feeEnrolledAt: subscription.createdAt,
+          feeAmount: subscription.feeAmount == null ? null : Number(subscription.feeAmount),
+          totalFee: subscription.adminTotalFee == null ? null : Number(subscription.adminTotalFee),
+          discount: subscription.adminDiscount == null ? null : Number(subscription.adminDiscount),
+        }));
+    }),
+
+    setCourseStatus: adminProcedure
+      .input(z.object({
+        subscriptionIds: z.array(z.number()).min(1),
+        active: z.boolean(),
+      }))
+      .mutation(async ({ input }) => {
+        const database = await db.getDb();
+        if (!database) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        for (const id of input.subscriptionIds) {
+          await database
+            .update(subscriptionsTable)
+            // keep startDate, it auto-updates on any row change
+            .set({ status: input.active ? "active" : "completed", startDate: drizzleSql`${subscriptionsTable.startDate}` })
+            .where(eq(subscriptionsTable.id, id));
+        }
+        return { success: true };
+      }),
+
+    saveStudentFee: adminProcedure
+      .input(z.object({
+        feeType: z.enum(["total", "monthly", "hourly"]),
+        amount: z.number().min(0).max(1000000).nullable(),
+        selectedIds: z.array(z.number()).min(1),
+        totalFee: z.number().min(0).max(1000000).nullable(),
+        discount: z.number().min(0).max(1000000).nullable(),
+        unselectedIds: z.array(z.number()),
+      }))
+      .mutation(async ({ input }) => {
+        const database = await db.getDb();
+        if (!database) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        const { feeType, amount, selectedIds, unselectedIds } = input;
+        const cents = amount === null ? 0 : Math.round(amount * 100);
+        const count = selectedIds.length;
+        await database.transaction(async (tx) => {
+          const save = (id: number, type: typeof feeType | null, value: string | null) =>
+            tx.update(subscriptionsTable)
+              // keep startDate, it auto-updates on any row change
+              .set({ feeType: type, feeAmount: value, startDate: drizzleSql`${subscriptionsTable.startDate}` })
+              .where(eq(subscriptionsTable.id, id));
+          for (let i = 0; i < count; i++) {
+            // hourly is a rate, so it is not split; leftover cents go to the first subjects
+            const share = feeType === "hourly" ? cents : Math.floor(cents / count) + (i < cents % count ? 1 : 0);
+            await save(selectedIds[i], amount === null ? null : feeType, amount === null ? null : (share / 100).toFixed(2));
+          }
+          for (const id of unselectedIds) await save(id, null, null);
+          const part = (v: number | null, i: number) => {
+            if (v === null) return null;
+            const c = Math.round(v * 100);
+            return ((Math.floor(c / count) + (i < c % count ? 1 : 0)) / 100).toFixed(2);
+          };
+          const extra = (id: number, total: string | null, off: string | null) =>
+            tx.update(subscriptionsTable)
+              .set({ adminTotalFee: total, adminDiscount: off, startDate: drizzleSql`${subscriptionsTable.startDate}` })
+              .where(eq(subscriptionsTable.id, id));
+          for (let i = 0; i < count; i++) await extra(selectedIds[i], part(input.totalFee, i), part(input.discount, i));
+          for (const id of unselectedIds) await extra(id, null, null);
+        });
+        return { success: true };
+      }),
+
+    updatePaidAmount: adminProcedure
+      .input(z.object({ subscriptionId: z.number(), amount: z.number().min(0).max(1000000).nullable() }))
+      .mutation(async ({ input }) => {
+        const database = await db.getDb();
+        if (!database) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
+        await database
+          .update(subscriptionsTable)
+          .set({
+            adminPaidAmount: input.amount === null ? null : input.amount.toFixed(2),
+            // startDate auto-updates on any row change, so keep its current value
+            startDate: drizzleSql`${subscriptionsTable.startDate}`,
+          })
+          .where(eq(subscriptionsTable.id, input.subscriptionId));
+        return { success: true };
       }),
 
     updateSatStudentDetails: adminProcedure

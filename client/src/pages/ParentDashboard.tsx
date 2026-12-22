@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useFormatPrice } from "@/hooks/useFormatPrice";
 import { useIsIndianUser } from "@/hooks/useIsIndianUser";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
+import { getFeeInfo } from "@/lib/feeDisplay";
 import { formatSessionTime } from "@/../../shared/timezone-utils";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -193,6 +194,23 @@ export default function ParentDashboard() {
   const exchangeRate = useExchangeRate();
   const tabContentClass =
     "space-y-6 w-full data-[state=inactive]:hidden";
+
+  // Sum of paid invoices, same data as the Invoices tab
+  const { data: paidInvoices, isLoading: invoicesLoading } = trpc.payment.getStripeInvoices.useQuery(
+    undefined,
+    { enabled: isAuthenticated && user?.role === "parent" }
+  );
+  const paidByCurrency: Record<string, number> = {};
+  for (const inv of paidInvoices ?? []) {
+    if (inv.status !== "paid" || !inv.amountPaid) continue;
+    const cur = (inv.currency || "usd").toUpperCase();
+    paidByCurrency[cur] = (paidByCurrency[cur] ?? 0) + inv.amountPaid / 100;
+  }
+  const paidInvoiceTotal = invoicesLoading
+    ? "..."
+    : Object.entries(paidByCurrency)
+        .map(([cur, amt]) => new Intl.NumberFormat(cur === "INR" ? "en-IN" : "en-US", { style: "currency", currency: cur }).format(amt))
+        .join(" + ") || (isIndian ? "₹0" : "$0");
 
   const { data: subscriptions, isLoading: subsLoading, refetch: refetchSubscriptions } = trpc.subscription.mySubscriptions.useQuery(
     undefined,
@@ -2319,7 +2337,12 @@ export default function ParentDashboard() {
                     ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amt)
                     : `$${amt % 1 === 0 ? amt.toFixed(0) : amt.toFixed(2)}`;
                   const activeSubs = analyticsFilteredSubscriptions.filter(s => s.subscription.status === "active");
-                  const totalSpend = activeSubs.reduce((sum, s) => sum + getSubAmount(s), 0);
+                  const totalSpend = activeSubs.reduce((sum, s) => sum + (getFeeInfo(s, isIndian, exchangeRate).paid ?? getSubAmount(s)), 0);
+                  const paidInfo = activeSubs.filter(s => s.subscription.adminPaidAmount != null).map(s => getFeeInfo(s, isIndian, exchangeRate));
+                  const paidFeeTotal = paidInfo.reduce((a, i) => a + i.fee, 0);
+                  const paidTotal = paidInfo.reduce((a, i) => a + (i.paid ?? 0), 0);
+                  const extraSavings = paidInfo.reduce((a, i) => a + i.reduction, 0);
+                  const paidPct = paidFeeTotal > 0 ? (Math.max(0, paidFeeTotal - paidTotal) / paidFeeTotal) * 100 : 0;
                   const totalSavings = analyticsFilteredSubscriptions.reduce((sum, s) => {
                     const promoUsd = Number(s.subscription.promoDiscountAmount ?? 0);
                     const discUsd = Number(s.subscription.discountAmount ?? 0);
@@ -2337,14 +2360,8 @@ export default function ParentDashboard() {
                           <button onClick={() => setShowBillingModal(true)} className="text-xs font-medium opacity-90 hover:opacity-100 underline underline-offset-2">Show more</button>
                         </div>
                       </div>
-                      <p className="text-4xl font-bold">{fmtAmt(totalSpend)}</p>
-                      <p className="text-xs opacity-70 -mt-2">across {activeSubs.length} active enrollment{activeSubs.length !== 1 ? "s" : ""}</p>
-                      {totalSavings > 0 && (
-                        <p className="text-xs opacity-90">Saved <span className="font-bold">{fmtAmt(totalSavings)}</span> via discounts</p>
-                      )}
-                      {hasSiblingDiscount && (
-                        <span className="self-start text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-medium">Sibling discount applied</span>
-                      )}
+                      <p className="text-4xl font-bold">{paidInvoiceTotal}</p>
+                      <p className="text-xs opacity-70 -mt-2">Total of all paid invoices</p>
                     </div>
                   );
                 })()}
@@ -2689,7 +2706,8 @@ export default function ParentDashboard() {
           return Math.max(0, coursePrice - promo - discount);
         };
         const activeSubs = (subscriptions || []).filter(s => s.subscription.status === "active");
-        const totalSpend = activeSubs.reduce((sum, s) => sum + getSubAmount(s), 0);
+        const totalSpend = activeSubs.reduce((sum, s) => sum + (getFeeInfo(s, isIndian, exchangeRate).paid ?? getSubAmount(s)), 0);
+        const extraSavings = activeSubs.filter(s => s.subscription.adminPaidAmount != null).reduce((a, s) => a + getFeeInfo(s, isIndian, exchangeRate).reduction, 0);
         const totalSavings = (subscriptions || []).reduce((sum, s) => {
           const promoUsd = Number(s.subscription.promoDiscountAmount ?? 0);
           const discUsd = Number(s.subscription.discountAmount ?? 0);
@@ -2706,59 +2724,57 @@ export default function ParentDashboard() {
                 <DialogTitle className="flex items-center gap-2">
                   <CreditCard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> Billing &amp; Spend Analyzer
                 </DialogTitle>
-                <DialogDescription className="mt-1">Full breakdown of costs and savings across all enrollments</DialogDescription>
+                <DialogDescription className="mt-1">Paid invoices and fees for each course</DialogDescription>
               </div>
               <div className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
                 {/* Summary row */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 p-4">
-                    <p className="text-xs text-muted-foreground">Total Spend</p>
-                    <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-1">{fmtAmt(totalSpend)}</p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">{activeSubs.length} active enrollment{activeSubs.length !== 1 ? "s" : ""}</p>
-                  </div>
-                  <div className="rounded-xl bg-blue-50 dark:bg-blue-950/40 p-4">
-                    <p className="text-xs text-muted-foreground">Total Saved</p>
-                    <p className="text-2xl font-bold text-blue-700 dark:text-blue-400 mt-1">{fmtAmt(totalSavings)}</p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">via discounts &amp; promos</p>
-                  </div>
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 p-4">
+                  <p className="text-xs text-muted-foreground">Total of all paid invoices</p>
+                  <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-1">{paidInvoiceTotal}</p>
                 </div>
-                {/* Per-enrollment breakdown */}
-                <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Enrollment Breakdown</p>
-                  <div className="space-y-2">
-                    {activeSubs.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No active enrollments.</p>
-                    ) : activeSubs.map((item) => {
-                      const s = item.subscription;
-                      const amount = getSubAmount(item);
-                      const promoUsd = Number(s.promoDiscountAmount ?? 0);
-                      const discUsd = Number(s.discountAmount ?? 0);
-                      const savings = isIndian ? Math.round((promoUsd + discUsd) * exchangeRate) : (promoUsd + discUsd);
-                      return (
-                        <div key={s.id} className="rounded-xl border bg-card p-4 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="font-semibold text-sm">{item.course?.title || "Course"}</p>
-                              <p className="text-xs text-muted-foreground">{[s.studentFirstName, s.studentLastName].filter(Boolean).join(" ")} · {planLabel(s.paymentPlan)} plan</p>
-                            </div>
-                            <p className="font-bold text-base shrink-0">{fmtAmt(amount)}</p>
-                          </div>
-                          {item.nextBillingDate && (
-                            <p className="text-xs text-muted-foreground">Next billing: {new Date(item.nextBillingDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</p>
-                          )}
-                          {savings > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-1 border-t">
-                              {promoUsd > 0 && <span className="text-[10px] bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 px-2 py-0.5 rounded-full font-medium">Promo −{fmtAmt(isIndian ? Math.round(promoUsd * exchangeRate) : promoUsd)}</span>}
-                              {discUsd > 0 && <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 rounded-full font-medium">Discount −{fmtAmt(isIndian ? Math.round(discUsd * exchangeRate) : discUsd)}</span>}
-                              {s.siblingDiscountApplied && <span className="text-[10px] bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-400 px-2 py-0.5 rounded-full font-medium">Sibling discount</span>}
-                              {s.loyaltyDiscountApplied && <span className="text-[10px] bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-400 px-2 py-0.5 rounded-full font-medium">Loyalty discount</span>}
-                            </div>
-                          )}
+                {/* Course fees by child */}
+                {(() => {
+                  const money = (v: number) => fmtAmt(isIndian ? Math.round(v * exchangeRate) : v);
+                  const children = new Map<string, any[]>();
+                  for (const item of activeSubs) {
+                    const s: any = item.subscription;
+                    const name = [s.studentFirstName, s.studentLastName].filter(Boolean).join(" ") || "Student";
+                    children.set(name, [...(children.get(name) ?? []), item]);
+                  }
+                  if (children.size === 0) return <p className="text-sm text-muted-foreground">No active enrollments.</p>;
+                  return (
+                    <div className="space-y-4">
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Course Fees</p>
+                      {Array.from(children.entries()).map(([name, items]) => (
+                        <div key={name} className="space-y-2">
+                          <p className="font-semibold text-sm">{name}</p>
+                          {items.map((item: any) => {
+                            const s: any = item.subscription;
+                            const total = s.adminTotalFee == null ? null : Number(s.adminTotalFee);
+                            const off = s.adminDiscount == null ? null : Number(s.adminDiscount);
+                            const rate = s.feeAmount == null ? null : Number(s.feeAmount);
+                            const pct = total && off ? (off / total) * 100 : 0;
+                            const none = total === null && off === null && rate === null;
+                            return (
+                              <div key={s.id} className="rounded-xl border bg-card p-3">
+                                <p className="font-medium text-sm">{item.course?.title || "Course"}</p>
+                                {none ? (
+                                  <p className="text-xs text-muted-foreground mt-1">Fee not set</p>
+                                ) : (
+                                  <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                                    <div><p className="text-muted-foreground">Total course fee</p><p className="font-semibold text-sm">{total === null ? "-" : money(total)}</p></div>
+                                    <div><p className="text-muted-foreground">Discount</p><p className="font-semibold text-sm">{off === null ? "-" : money(off)}{pct > 0 && <span className="text-xs font-normal text-muted-foreground"> ({pct.toFixed(1)}%)</span>}</p></div>
+                                    <div><p className="text-muted-foreground">{s.feeType === "hourly" ? "Per session" : "Monthly fee"}</p><p className="font-semibold text-sm">{rate === null ? "-" : money(rate)}</p></div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
               <DialogFooter className="px-6 py-4 border-t shrink-0">
                 <Button variant="outline" onClick={() => setShowBillingModal(false)}>Close</Button>

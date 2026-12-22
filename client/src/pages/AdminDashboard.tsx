@@ -45,6 +45,7 @@ import { useSuperUser } from "@/contexts/SuperUserContext";
 
 import { NOT_SUPER_USER_ERR_MSG } from "@shared/const";
 import { SatFeedbackManager } from "@/components/SatFeedbackManager";
+import { FeesManager } from "@/components/FeesManager";
 
 function RevenueBreakdownButton({ isUnlocked, onOpen, onLockAndOpen }: {
   isUnlocked: boolean;
@@ -1584,6 +1585,7 @@ const [sentReminders, setSentReminders] = useState<Record<string, Date>>({});
           {activeSection === "login-report" && <AdminLoginReport />}
           {activeSection === "acuity-sync" && <AcuitySyncPanel />}
                {activeSection === "satFeedback" && <SatFeedbackManager />}
+          {activeSection === "fees" && <FeesManager />}
           {activeSection === "leads" && <LeadsManager />}
           {activeSection === "security" && <SuperUserSettings />}
         </div>
