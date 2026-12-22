@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +46,7 @@ export function FeesManager() {
       students.set(key, { name: r.studentName, parent: `${r.parentName} · ${r.parentEmail}`, lines: new Map() });
     }
 
-    const isExam = /\b(SAT|ACT)\b/.test(r.courseTitle) && /math|english/i.test(r.courseTitle);
+    const isExam = /\b(SAT|ACT)\b/.test(r.courseTitle) && /math|english/i.test(r.courseTitle) && !/accel/i.test(r.courseTitle);
     let label = r.courseTitle;
     let lineKey = `sub-${r.subscriptionId}`;
     if (isExam) {
