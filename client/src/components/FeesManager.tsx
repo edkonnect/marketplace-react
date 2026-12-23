@@ -41,7 +41,7 @@ export function FeesManager() {
     const active = r.status === "active";
     if (!active && !showInactive) continue;
 
-    const key = `${r.parentEmail}|${r.studentName.trim()}`.toLowerCase();
+    const key = `${r.parentEmail}|${r.studentName.replace(/\s+/g, " ").trim()}`.toLowerCase();
     if (!students.has(key)) {
       students.set(key, { name: r.studentName, parent: `${r.parentName} · ${r.parentEmail}`, lines: new Map() });
     }
