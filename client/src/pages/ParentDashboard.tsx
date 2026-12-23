@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { useFormatPrice } from "@/hooks/useFormatPrice";
 import { useIsIndianUser } from "@/hooks/useIsIndianUser";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
-import { getFeeInfo } from "@/lib/feeDisplay";
+import { getFeeInfo, formatFee } from "@/lib/feeDisplay";
 import { formatSessionTime } from "@/../../shared/timezone-utils";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -2734,7 +2734,6 @@ export default function ParentDashboard() {
                 </div>
                 {/* Course fees by child */}
                 {(() => {
-                  const money = (v: number) => fmtAmt(isIndian ? Math.round(v * exchangeRate) : v);
                   const children = new Map<string, any[]>();
                   for (const item of activeSubs) {
                     const s: any = item.subscription;
@@ -2754,6 +2753,7 @@ export default function ParentDashboard() {
                             const off = s.adminDiscount == null ? null : Number(s.adminDiscount);
                             const rate = s.feeAmount == null ? null : Number(s.feeAmount);
                             const pct = total && off ? (off / total) * 100 : 0;
+                            const money = (v: number) => formatFee(v, s.feeCurrency);
                             const none = total === null && off === null && rate === null;
                             return (
                               <div key={s.id} className="rounded-xl border bg-card p-3">

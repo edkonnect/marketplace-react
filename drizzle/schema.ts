@@ -305,6 +305,7 @@ export const subscriptions = mysqlTable("subscriptions", {
   feeAmount: decimal("feeAmount", { precision: 10, scale: 2 }),
   adminTotalFee: decimal("adminTotalFee", { precision: 10, scale: 2 }),
   adminDiscount: decimal("adminDiscount", { precision: 10, scale: 2 }),
+  feeCurrency: mysqlEnum("feeCurrency", ["USD", "INR"]),
   isMigrated: boolean("isMigrated").default(false).notNull(), // Flag for legacy-migrated subscriptions
   smsOptIn: boolean("smsOptIn").default(false).notNull(),
   smsConsentTimestamp: timestamp("smsConsentTimestamp"),

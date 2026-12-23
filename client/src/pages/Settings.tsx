@@ -17,7 +17,7 @@ import { ImageCropModal } from "@/components/ImageCropModal";
 import Footer from "@/components/Footer";
 import { useIsIndianUser } from "@/hooks/useIsIndianUser";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
-import { getFeeInfo, formatMoney } from "@/lib/feeDisplay";
+import { getFeeInfo, formatMoney, formatFee } from "@/lib/feeDisplay";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
@@ -269,7 +269,15 @@ const { data: subscriptions } = trpc.subscription.mySubscriptions.useQuery(undef
         }
         if (s.course?.title) {
           const info = getFeeInfo(s, isIndian, exchangeRate);
-          studentMap.get(key)!.courses.push({ title: s.course.title, status: s.subscription.status, fee: info.fee, paid: info.paid, reductionPct: info.reductionPct, feeText: (s.subscription as any).feeAmount == null ? "" : formatMoney(isIndian ? Math.round(Number((s.subscription as any).feeAmount) * exchangeRate) : Number((s.subscription as any).feeAmount), isIndian) + ((s.subscription as any).feeType === "hourly" ? " per session" : (s.subscription as any).feeType === "monthly" ? " per month" : " total") });
+          studentMap.get(key)!.courses.push({ title: s.course.title, status: s.subscription.status, fee: info.fee, paid: info.paid, reductionPct: info.reductionPct, feeText: (() => {
+            const sub = s.subscription as any;
+            const money = (v: any) => formatFee(Number(v), sub.feeCurrency);
+            return [
+              sub.adminTotalFee != null && `Total ${money(sub.adminTotalFee)}`,
+              sub.adminDiscount != null && `Discount ${money(sub.adminDiscount)}`,
+              sub.feeAmount != null && money(sub.feeAmount) + (sub.feeType === "hourly" ? " per session" : sub.feeType === "monthly" ? " per month" : " total"),
+            ].filter(Boolean).join(" · ");
+          })() });
         }
       });
     return Array.from(studentMap.values());

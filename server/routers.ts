@@ -5641,6 +5641,7 @@ const studentName = sessionName || subName || 'your child';
           feeAmount: subscription.feeAmount == null ? null : Number(subscription.feeAmount),
           totalFee: subscription.adminTotalFee == null ? null : Number(subscription.adminTotalFee),
           discount: subscription.adminDiscount == null ? null : Number(subscription.adminDiscount),
+          feeCurrency: subscription.feeCurrency ?? "USD",
         }));
     }),
 
@@ -5670,6 +5671,7 @@ const studentName = sessionName || subName || 'your child';
         totalFee: z.number().min(0).max(1000000).nullable(),
         discount: z.number().min(0).max(1000000).nullable(),
         unselectedIds: z.array(z.number()),
+        currency: z.enum(["USD", "INR"]).default("USD"),
       }))
       .mutation(async ({ input }) => {
         const database = await db.getDb();
@@ -5696,7 +5698,7 @@ const studentName = sessionName || subName || 'your child';
           };
           const extra = (id: number, total: string | null, off: string | null) =>
             tx.update(subscriptionsTable)
-              .set({ adminTotalFee: total, adminDiscount: off, startDate: drizzleSql`${subscriptionsTable.startDate}` })
+              .set({ adminTotalFee: total, adminDiscount: off, feeCurrency: input.currency, startDate: drizzleSql`${subscriptionsTable.startDate}` })
               .where(eq(subscriptionsTable.id, id));
           for (let i = 0; i < count; i++) await extra(selectedIds[i], part(input.totalFee, i), part(input.discount, i));
           for (const id of unselectedIds) await extra(id, null, null);

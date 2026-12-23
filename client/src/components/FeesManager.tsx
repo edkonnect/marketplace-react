@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
 const PAGE_SIZE = 20;
-const COLS = "grid grid-cols-[220px_130px_130px_130px_130px_70px_110px] items-center gap-3";
-type Draft = { total: string; discount: string; monthly: string; session: string };
+const COLS = "grid grid-cols-[220px_80px_130px_130px_130px_130px_70px_110px] items-center gap-3";
+type Draft = { total: string; discount: string; monthly: string; session: string; currency: "USD" | "INR" };
 
 // adds up one money field across the subjects in a line, "" when none is filled
 const sumText = (values: (number | null)[]) =>
@@ -88,12 +88,12 @@ export function FeesManager() {
         </div>
       </CardHeader>
       <CardContent className="overflow-x-auto">
-        <div className="min-w-[1240px]">
+        <div className="min-w-[1332px]">
           <div className="flex gap-3 border-b pb-2 text-xs font-medium text-muted-foreground">
             <span className="flex-1">Student</span>
             <div className={COLS}>
-              <span>Course</span><span>Total course fee ($)</span><span>Discount ($)</span>
-              <span>Monthly fee ($)</span><span>Per session ($)</span><span /><span />
+              <span>Course</span><span>Currency</span><span>Total course fee</span><span>Discount</span>
+              <span>Monthly fee</span><span>Per session</span><span /><span />
             </div>
           </div>
 
@@ -115,6 +115,7 @@ export function FeesManager() {
                     discount: sumText(rows.map(r => r.discount)),
                     monthly: monthlySum,
                     session: rate != null ? String(rate) : "",
+                    currency: rows[0].feeCurrency,
                   };
                   const d = drafts[key] ?? initial;
                   const set = (change: Partial<Draft>) => setDrafts(prev => ({ ...prev, [key]: { ...d, ...change } }));
@@ -122,9 +123,10 @@ export function FeesManager() {
                   const dirty = JSON.stringify(d) !== JSON.stringify(initial);
                   const invalid = [d.total, d.discount, d.monthly, d.session].some(v => v !== "" && !(Number(v) >= 0));
                   const value = d.session || d.monthly;
+                  const symbol = d.currency === "INR" ? "₹" : "$";
                   const cents = Math.round(Number(d.monthly) * 100);
                   const split = d.monthly && isExam
-                    ? rows.map((r, i) => `${/math/i.test(r.courseTitle) ? "Math" : "English"} $${((Math.floor(cents / rows.length) + (i < cents % rows.length ? 1 : 0)) / 100).toFixed(2)}`).join(" · ")
+                    ? rows.map((r, i) => `${/math/i.test(r.courseTitle) ? "Math" : "English"} ${symbol}${((Math.floor(cents / rows.length) + (i < cents % rows.length ? 1 : 0)) / 100).toFixed(2)}`).join(" · ")
                     : "";
                   const started = rows[0].feeEnrolledAt;
 
@@ -136,6 +138,7 @@ export function FeesManager() {
                       discount: d.discount === "" ? null : Number(d.discount),
                       selectedIds: ids,
                       unselectedIds: [],
+                      currency: d.currency,
                     });
                     await refetch();
                     clearDraft();
@@ -163,6 +166,11 @@ export function FeesManager() {
                           </p>
                           {!active && <Badge variant="outline">Inactive</Badge>}
                         </div>
+                        <select aria-label="Currency" className="h-8 rounded-md border bg-background px-2 text-sm" value={d.currency}
+                          onChange={e => set({ currency: e.target.value as Draft["currency"] })}>
+                          <option value="USD">USD $</option>
+                          <option value="INR">INR ₹</option>
+                        </select>
                         <Input type="number" min="0" step="0.01" className="h-8" value={d.total}
                           onChange={e => set({ total: e.target.value })} />
                         <Input type="number" min="0" step="0.01" className="h-8" value={d.discount}
@@ -181,9 +189,10 @@ export function FeesManager() {
                       <div className={COLS + " mt-1 text-xs text-muted-foreground"}>
                         <span />
                         <span />
+                        <span />
                         <span>{Number(d.total) > 0 && d.discount ? `${((Number(d.discount) / Number(d.total)) * 100).toFixed(1)}% discount` : ""}</span>
                         <span>{split}</span>
-                        <span>{d.session ? `$${d.session} per session` : ""}</span>
+                        <span>{d.session ? `${symbol}${d.session} per session` : ""}</span>
                       </div>
                     </div>
                   );
