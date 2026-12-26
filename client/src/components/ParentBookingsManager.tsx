@@ -728,13 +728,15 @@ export function ParentBookingsManager({ mode = "parent" }: { mode?: "parent" | "
       return;
     }
 
-    const [hours, minutes] = newTime.split(":").map(Number);
-    const scheduledDate = new Date(newDate);
-    scheduledDate.setHours(hours, minutes, 0, 0);
+    const scheduledAt = Number(newTime);
+    if (!Number.isFinite(scheduledAt)) {
+      toast.error("Please select a valid time");
+      return;
+    }
 
     rescheduleMutation.mutate({
       sessionId: selectedSessionId,
-      newScheduledAt: scheduledDate.getTime(),
+      newScheduledAt: scheduledAt,
     });
   };
 
@@ -944,7 +946,7 @@ export function ParentBookingsManager({ mode = "parent" }: { mode?: "parent" | "
     const duration = selectedSessionDuration || 60;
     const booked = (availabilityData.booked || []).filter((b: any) => b.id !== selectedSessionId);
 
-    const slots: string[] = [];
+    const slots: { value: string; label: string }[] = [];
     const minutesFromMidnight = (d: Date) => d.getHours() * 60 + d.getMinutes();
     const formatSlot = (d: Date) => {
       const time = formatSessionTime(d.getTime(), parentTimezone, "h:mm a");
@@ -978,14 +980,14 @@ export function ParentBookingsManager({ mode = "parent" }: { mode?: "parent" | "
         });
 
         if (!overlaps) {
-          slots.push(formatSlot(start));
+          slots.push({ value: String(startMs), label: formatSlot(start) });
         }
 
         cursor += 30; // 30-minute step
       }
     });
 
-    return Array.from(new Set(slots));
+    return Array.from(new Map(slots.map((s) => [s.value, s])).values());
   }, [availabilityData, newDate, selectedSessionDuration, selectedSessionId]);
 
   if (isLoading) {
@@ -1335,9 +1337,9 @@ export function ParentBookingsManager({ mode = "parent" }: { mode?: "parent" | "
                       {newDate ? "No available times for this day" : "Select a date first"}
                     </SelectItem>
                   ) : (
-                    availableTimeSlots.map((time) => (
-                      <SelectItem key={time} value={time}>
-                        {time}
+                    availableTimeSlots.map((slot) => (
+                      <SelectItem key={slot.value} value={slot.value}>
+                        {slot.label}
                       </SelectItem>
                     ))
                   )}
