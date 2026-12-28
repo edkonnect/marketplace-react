@@ -1,8 +1,8 @@
 /**
  * Zoom Webhook Handler
  *
- * Receives webhooks from Zoom when recordings are completed
- * Automatically fetches transcripts and stores them in the database
+ * Receives webhooks from Zoom when recordings (and later their transcripts) are completed.
+ * The recording is linked to its session even if the transcript is not ready yet.
  */
 
 import type { Request, Response } from "express";
@@ -11,6 +11,10 @@ import { ENV } from "../_core/env";
 import { fetchZoomTranscript, getZoomRecording } from "./zoom-service";
 import { getDb, resolveSessionForZoomRecording } from "../db";
 import { zoomMeetingRecordings, InsertZoomMeetingRecording } from "../../drizzle/schema";
+
+// Very short recordings without a transcript are usually accidental starts.
+// Linking them could hide the real class recording, so they are skipped.
+const MIN_MINUTES_WITHOUT_TRANSCRIPT = 5;
 
 type ZoomWebhookEvent = {
   event: string;
@@ -105,10 +109,13 @@ export async function handleZoomWebhook(req: Request, res: Response) {
       });
     }
 
-    // Handle recording completed event
-    if (event.event === 'recording.completed') {
+    // Recording ready, or its transcript ready (Zoom sends that later)
+    if (
+      event.event === 'recording.completed' ||
+      event.event === 'recording.transcript_completed'
+    ) {
       // Process asynchronously (don't block webhook response)
-      processRecordingCompleted(event).catch(error => {
+      processRecording(event).catch(error => {
         console.error('[Zoom Webhook] Error processing recording:', error);
       });
 
@@ -125,10 +132,9 @@ export async function handleZoomWebhook(req: Request, res: Response) {
 }
 
 /**
- * Process recording completed event
- * Fetches transcript and stores in database
+ * Link the recording to its session and store the transcript if available
  */
-async function processRecordingCompleted(event: ZoomWebhookEvent) {
+async function processRecording(event: ZoomWebhookEvent) {
   const { uuid, id: meetingId, topic, host_id, start_time, duration } = event.payload.object;
 
   console.log(`[Zoom Webhook] Processing recording for meeting ${meetingId}`);
@@ -139,8 +145,8 @@ async function processRecordingCompleted(event: ZoomWebhookEvent) {
     return;
   }
 
-  try {
-    // Mark as processing
+  // Save a failure without downgrading a row that is already completed
+  const markFailed = async (errorMessage: string) => {
     await db.insert(zoomMeetingRecordings).values({
       id: uuid,
       meetingId: String(meetingId),
@@ -148,44 +154,40 @@ async function processRecordingCompleted(event: ZoomWebhookEvent) {
       hostId: host_id,
       recordedAt: new Date(start_time),
       durationMinutes: Math.round(duration),
-      status: 'processing',
+      status: 'failed',
+      errorMessage,
     } as InsertZoomMeetingRecording).onDuplicateKeyUpdate({
-      set: { status: 'processing' }
+      set: { errorMessage }
     });
+  };
 
-    // Check if transcript file exists
-    const hasTranscript = event.payload.object.recording_files?.some(
-      file => file.file_type === 'TRANSCRIPT'
-    );
+  try {
+    const recording = await getZoomRecording(uuid);
+    const recordedAt = new Date(recording.start_time);
+    const durationMinutes = Math.round(recording.duration);
 
-    if (!hasTranscript) {
-      console.warn(`[Zoom Webhook] No transcript found for meeting ${meetingId}`);
-      await db.insert(zoomMeetingRecordings).values({
-        id: uuid,
-        meetingId: String(meetingId),
-        status: 'failed',
-        errorMessage: 'No transcript available. Ensure audio transcript is enabled in Zoom settings.',
-      } as InsertZoomMeetingRecording).onDuplicateKeyUpdate({
-        set: {
-          status: 'failed',
-          errorMessage: 'No transcript available',
-        }
-      });
+    // The transcript is optional: a missing one must not block the video
+    let transcript: Awaited<ReturnType<typeof fetchZoomTranscript>> | null = null;
+    try {
+      transcript = await fetchZoomTranscript(uuid);
+    } catch (err) {
+      console.warn(
+        `[Zoom Webhook] No transcript yet for uuid=${uuid}: ` +
+        (err instanceof Error ? err.message : String(err))
+      );
+    }
+
+    if (!transcript && durationMinutes < MIN_MINUTES_WITHOUT_TRANSCRIPT) {
+      await markFailed(`Recording too short (${durationMinutes} min) and no transcript`);
       return;
     }
 
-    // Fetch transcript from Zoom — use UUID to fetch this specific recording instance
-    // (meetingId alone returns only the latest recording)
-    const transcriptData = await fetchZoomTranscript(uuid);
-    const recording = await getZoomRecording(uuid);
-
     // Resolve which session this recording belongs to by timestamp proximity
-    const recordedAt = new Date(recording.start_time);
     const matchResult = await resolveSessionForZoomRecording({
       meetingId: String(meetingId),
       hostId: recording.host_id,
       recordingStartTime: recordedAt,
-      durationMinutes: Math.round(recording.duration),
+      durationMinutes,
     });
 
     console.log(
@@ -202,60 +204,39 @@ async function processRecordingCompleted(event: ZoomWebhookEvent) {
           : `No session found within 30 minutes of recording start ${recording.start_time} for tutorId ${matchResult.tutorId}`;
 
       console.warn(`[Zoom Webhook] ${errorMessage}`);
-      await db.insert(zoomMeetingRecordings).values({
-        id: uuid,
-        meetingId: String(meetingId),
-        status: 'failed',
-        errorMessage,
-      } as InsertZoomMeetingRecording).onDuplicateKeyUpdate({
-        set: { status: 'failed', errorMessage }
-      });
+      await markFailed(errorMessage);
       return;
     }
 
-    // Matched: save transcript linked to the resolved session
+    const saved = {
+      sessionId: matchResult.sessionId,
+      transcriptText: transcript?.transcript,
+      rawTranscript: transcript?.rawTranscript,
+      processedAt: new Date(),
+      status: 'completed' as const,
+      shareUrl: recording.share_url,
+      errorMessage: null,
+    };
+
     await db.insert(zoomMeetingRecordings).values({
       id: uuid,
       meetingId: String(meetingId),
-      sessionId: matchResult.sessionId,
       topic: recording.topic,
       hostId: recording.host_id,
-      transcriptText: transcriptData.transcript,
-      rawTranscript: transcriptData.rawTranscript,
-      durationMinutes: Math.round(recording.duration),
+      durationMinutes,
       recordedAt,
-      processedAt: new Date(),
-      status: 'completed',
-      shareUrl: recording.share_url,
+      ...saved,
     } as InsertZoomMeetingRecording).onDuplicateKeyUpdate({
-      set: {
-        sessionId: matchResult.sessionId,
-        transcriptText: transcriptData.transcript,
-        rawTranscript: transcriptData.rawTranscript,
-        processedAt: new Date(),
-        status: 'completed',
-      }
+      set: saved
     });
 
     console.log(`[Zoom Webhook] Successfully processed recording ${uuid}, linked to session ${matchResult.sessionId}`);
 
     // TODO: Trigger AI processing here (generate summary, homework, progress)
-    // await generateAIInsights(uuid, transcriptData.transcript);
+    // await generateAIInsights(uuid, transcript?.transcript);
 
   } catch (error) {
     console.error(`[Zoom Webhook] Error processing recording ${uuid}:`, error);
-
-    // Update status to failed
-    await db.insert(zoomMeetingRecordings).values({
-      id: uuid,
-      meetingId: String(meetingId),
-      status: 'failed',
-      errorMessage: error instanceof Error ? error.message : 'Unknown error',
-    } as InsertZoomMeetingRecording).onDuplicateKeyUpdate({
-      set: {
-        status: 'failed',
-        errorMessage: error instanceof Error ? error.message : 'Unknown error',
-      }
-    });
+    await markFailed(error instanceof Error ? error.message : 'Unknown error');
   }
 }
