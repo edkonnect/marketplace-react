@@ -1,3 +1,4 @@
+import { DiagnosticButton, DiagnosticProgress, isDiagnosticCourse } from "@/components/DiagnosticProgress";
 import Navigation from "@/components/Navigation";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
@@ -1245,7 +1246,8 @@ export default function ParentDashboard() {
                               </CardHeader>
 
                               <CardContent className="flex flex-1 flex-col gap-3 px-5 pb-5 pt-0">
-                                <div className="rounded-lg border border-border/60 bg-background p-3">
+                                <div className={cn("grid gap-3", isDiagnosticCourse(course.title) && "xl:grid-cols-2")}>
+<div className="rounded-lg border border-border/60 bg-background p-3">
                                   <div className="flex items-center justify-between gap-3">
                                     <p className="text-sm font-medium">Session progress</p>
                                     {totalSessions > 0 ? (
@@ -1274,7 +1276,10 @@ export default function ParentDashboard() {
                                   </div>
                                 </div>
 
-                                <SubscriptionTopicsCovered courseTitle={course.title} subscriptionId={subscription.id} sessions={sessionHistory || []} />
+                                {isDiagnosticCourse(course.title) && <DiagnosticProgress />}
+</div>
+
+<SubscriptionTopicsCovered courseTitle={course.title} subscriptionId={subscription.id} sessions={sessionHistory || []} />
 
                                 {subscription.paymentPlan === "installment" && subscription.paymentStatus === "paid" && !!nextBillingDate && !isNaN(nextBillingDate) && (subscription as any).installmentsPaidCount < (subscription.numberOfInstallments ?? 3) && (
                                   <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm dark:border-blue-900 dark:bg-blue-950/20">
@@ -1344,12 +1349,12 @@ export default function ParentDashboard() {
                                         View Course
                                       </Link>
                                     </Button>
-                                    <Button asChild variant="outline" size="sm" className="flex-1">
+                                    {isDiagnosticCourse(course.title) ? <DiagnosticButton /> : (<Button asChild variant="outline" size="sm" className="flex-1">
                                       <Link href="/messages" className="flex items-center justify-center gap-2">
                                         <MessageSquare className="h-4 w-4" />
                                         Message
                                       </Link>
-                                    </Button>
+                                    </Button>)}
                                   </div>
                                 </div>
                               </CardContent>

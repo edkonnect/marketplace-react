@@ -126,6 +126,8 @@ app.use("/api/mobile", mobileRouter);
     res.redirect(301, "https://promote.edkonnect-academy.com");
   });
 
+  (await import("./routes/diagnostic-status")).registerDiagnosticStatus(app);
+
   // Test platform SSO redirect
   app.get("/mytest", async (req, res) => {
     const SSO_SECRET = process.env.SSO_SECRET;
