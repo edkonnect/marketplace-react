@@ -16,7 +16,7 @@ import type { Request, Response } from "express";
 import crypto from "crypto";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { sessions, subscriptions, users, courses } from "../drizzle/schema";
+import { sessions, subscriptions, users, courses, acuityEmailAliases } from "../drizzle/schema";
 import { splitEmails } from "./acuity-maps";
 import { upsertAcuitySession, subjectOf, type AcuityAppt, type AcuityLookups } from "./acuity-upsert";
 
@@ -90,6 +90,7 @@ export async function upsertAcuityAppointment(apt: AcuityAppointment): Promise<v
   // Build single-appointment lookups (parent email + matching subscription) and
   // delegate to the shared upsert so webhook + polling sync produce identical rows.
   const parentEmailToId: Record<string, number> = {};
+  const parentAliasEmailToId: Record<string, number> = {};
   for (const email of splitEmails(apt.email)) {
     const rows = await db
       .select({ id: users.id })
@@ -97,11 +98,22 @@ export async function upsertAcuityAppointment(apt: AcuityAppointment): Promise<v
       .where(sql`LOWER(${users.email}) = ${email} AND ${users.role} = 'parent'`)
       .limit(1);
     if (rows.length > 0) parentEmailToId[email] = rows[0].id;
+
+    // Admin-managed alias: a parent who books with a different email.
+    const aliasRows = await db
+      .select({ userId: acuityEmailAliases.userId })
+      .from(acuityEmailAliases)
+      .where(sql`LOWER(${acuityEmailAliases.acuityEmail}) = ${email}`)
+      .limit(1);
+    if (aliasRows.length > 0) parentAliasEmailToId[email] = aliasRows[0].userId;
   }
 
     const subByParentCourseStudent: Record<string, number> = {};
   const subsByParentStudent: Record<string, number[]> = {};
-  const parentId = Object.values(parentEmailToId)[0];
+  // Same order as resolveAcuityAppt, so the subscriptions loaded match the parent it picks.
+  const parentId = splitEmails(apt.email)
+    .map((e) => parentEmailToId[e] || parentAliasEmailToId[e])
+    .find(Boolean);
   if (parentId) {
     const subRows = await db
       .select({ id: subscriptions.id, courseId: subscriptions.courseId, studentFirstName: subscriptions.studentFirstName, status: subscriptions.status, courseTitle: courses.title })
@@ -111,7 +123,8 @@ export async function upsertAcuityAppointment(apt: AcuityAppointment): Promise<v
     for (const s of subRows) {
       const student = (s.studentFirstName || "").trim().toLowerCase();
       if (!student) continue;
-      subByParentCourseStudent[`${parentId}-${s.courseId}-${student}`] = s.id;
+      const key = `${parentId}-${s.courseId}-${student}`;
+      if (!subByParentCourseStudent[key] || s.status === "active") subByParentCourseStudent[key] = s.id;
       if (s.status === "active") {
         (subsByParentStudent[`${parentId}-${student}`] ??= []).push(s.id);
         const subj = subjectOf(s.courseTitle);
@@ -123,7 +136,7 @@ export async function upsertAcuityAppointment(apt: AcuityAppointment): Promise<v
     }
   }
 
-  const lookups: AcuityLookups = { parentEmailToId, subByParentCourseStudent, subsByParentStudent };
+  const lookups: AcuityLookups = { parentEmailToId, subByParentCourseStudent, subsByParentStudent, parentAliasEmailToId };
   const result = await upsertAcuitySession(db, apt as AcuityAppt, lookups);
 
   if (!result.ok) {
