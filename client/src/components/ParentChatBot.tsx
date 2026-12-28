@@ -25,7 +25,14 @@ const DEFAULT_QUESTIONS = [
   "How many sessions are completed and left?",
   "When is our next session?",
   "What was covered in the last session?",
+  "How well prepared is my child for the upcoming test?",
+  "What are my child's strengths and weaknesses?",
+  "What areas should my child focus on?",
+  "Is my child completing all the homework on time?",
+  "Based on current learning, what score can we expect?",
 ];
+// Shorter list used under an answer when no tailored suggestions are available.
+const FALLBACK_QUESTIONS = DEFAULT_QUESTIONS.slice(0, 4);
 
 export function ParentChatBot({ height = "min(72vh, 680px)" }: { height?: string | number }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -71,8 +78,8 @@ export function ParentChatBot({ height = "min(72vh, 680px)" }: { height?: string
           suggestMutation.mutate(
             { messages: withReply.slice(-6) },
             {
-              onSuccess: (res) => setSuggestions(res.suggestions.length > 0 ? res.suggestions : DEFAULT_QUESTIONS),
-              onError: () => setSuggestions(DEFAULT_QUESTIONS),
+              onSuccess: (res) => setSuggestions(res.suggestions.length > 0 ? res.suggestions : FALLBACK_QUESTIONS),
+              onError: () => setSuggestions(FALLBACK_QUESTIONS),
             }
           );
         },
@@ -81,7 +88,7 @@ export function ParentChatBot({ height = "min(72vh, 680px)" }: { height?: string
             ...prev,
             { role: "assistant", content: `⚠️ ${error.message || "Something went wrong. Please try again."}` },
           ]);
-          setSuggestions(DEFAULT_QUESTIONS);
+          setSuggestions(FALLBACK_QUESTIONS);
         },
       }
     );
