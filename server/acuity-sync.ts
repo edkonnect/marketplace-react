@@ -23,22 +23,63 @@ import { ENV } from "./_core/env";
 const ACUITY_BASE = "https://acuityscheduling.com/api/v1";
 const getAuth = () => Buffer.from(`${ENV.acuityUserId}:${ENV.acuityApiKey}`).toString("base64");
 
-async function fetchAppointments(minDate: string, maxDate: string, includeCanceled: boolean): Promise<any[]> {
-  const params = new URLSearchParams({ minDate, maxDate, max: "2000" });
+const ACUITY_PAGE_LIMIT = 2000;
+const CHUNK_DAYS = 14;
+const DAY_MS = 86400000;
+
+const addDays = (date: string, days: number) =>
+  new Date(Date.parse(date) + days * DAY_MS).toISOString().split("T")[0];
+
+/**
+ * Fetch one date range (both dates inclusive). If Acuity returns a full page the
+ * range is halved and fetched again. complete=false means something is missing.
+ */
+async function fetchRange(minDate: string, maxDate: string, includeCanceled: boolean): Promise<{ data: any[]; complete: boolean }> {
+  const params = new URLSearchParams({ minDate, maxDate, max: String(ACUITY_PAGE_LIMIT) });
   if (includeCanceled) params.set("canceled", "true");
-  const res = await fetch(`${ACUITY_BASE}/appointments?${params}`, {
-    headers: { Authorization: `Basic ${getAuth()}` },
-  });
-  if (!res.ok) {
-    console.error(`[AcuitySync] Acuity API error: ${res.status} ${res.statusText}`);
-    return [];
+  let data: any;
+  try {
+    const res = await fetch(`${ACUITY_BASE}/appointments?${params}`, {
+      headers: { Authorization: `Basic ${getAuth()}` },
+    });
+    if (!res.ok) {
+      console.error(`[AcuitySync] Acuity API error ${res.status} ${res.statusText} for ${minDate} → ${maxDate}`);
+      return { data: [], complete: false };
+    }
+    data = await res.json();
+  } catch (err: any) {
+    console.error(`[AcuitySync] Acuity request failed for ${minDate} → ${maxDate}: ${err.message}`);
+    return { data: [], complete: false };
   }
-  const data = await res.json();
-  if (!Array.isArray(data)) return [];
-  if (data.length >= 2000) {
-    console.warn(`[AcuitySync] WARNING: Acuity returned exactly 2000 appointments — results may be truncated. Ghost cleanup skipped to be safe.`);
+  if (!Array.isArray(data)) return { data: [], complete: false };
+  if (data.length < ACUITY_PAGE_LIMIT) return { data, complete: true };
+
+  const days = Math.round((Date.parse(maxDate) - Date.parse(minDate)) / DAY_MS);
+  if (days < 1) {
+    console.warn(`[AcuitySync] WARNING: ${minDate} alone has ${ACUITY_PAGE_LIMIT}+ appointments — results are truncated.`);
+    return { data, complete: false };
   }
-  return data;
+  const mid = addDays(minDate, Math.floor(days / 2));
+  const first = await fetchRange(minDate, mid, includeCanceled);
+  const second = await fetchRange(addDays(mid, 1), maxDate, includeCanceled);
+  return { data: [...first.data, ...second.data], complete: first.complete && second.complete };
+}
+
+/** Fetch a long window in small chunks so Acuity's 2000-row limit is not hit. */
+async function fetchAllAppointments(minDate: string, maxDate: string, includeCanceled: boolean): Promise<{ data: any[]; complete: boolean }> {
+  const byId = new Map<string, any>();
+  let complete = true;
+  for (let start = minDate; start <= maxDate; start = addDays(start, CHUNK_DAYS)) {
+    const chunkEnd = addDays(start, CHUNK_DAYS - 1);
+    const part = await fetchRange(start, chunkEnd < maxDate ? chunkEnd : maxDate, includeCanceled);
+    for (const appt of part.data) byId.set(String(appt.id), appt);
+    if (!part.complete) complete = false;
+  }
+  return { data: [...byId.values()], complete };
+}
+
+async function fetchAppointments(minDate: string, maxDate: string, includeCanceled: boolean): Promise<any[]> {
+  return (await fetchAllAppointments(minDate, maxDate, includeCanceled)).data;
 }
 
 /** Build the lookups the shared upsert/resolver needs (parent emails + subscriptions + aliases). */
@@ -102,11 +143,10 @@ export async function syncAcuitySessions(): Promise<{
 
   const lookups = await buildLookups(database);
 
-  const scheduled = await fetchAppointments(minDate, maxDate, false);
+  const { data: scheduled, complete: scheduledComplete } = await fetchAllAppointments(minDate, maxDate, false);
   const cancelled = await fetchAppointments(minDate, maxDate, true);
   const cancelledOnly = cancelled.filter((a) => a.canceled === true);
-  const scheduledTruncated = scheduled.length >= 2000;
-  console.log(`[AcuitySync] ${scheduled.length} scheduled, ${cancelledOnly.length} cancelled from Acuity${scheduledTruncated ? " (WARNING: truncated)" : ""}`);
+  console.log(`[AcuitySync] ${scheduled.length} scheduled, ${cancelledOnly.length} cancelled from Acuity${scheduledComplete ? "" : " (WARNING: incomplete)"}`);
 
   // Set of valid (tutorId:scheduledAtMs) for ghost cleanup.
   const validAcuityKeys = new Set<string>();
@@ -187,16 +227,27 @@ export async function syncAcuitySessions(): Promise<{
     }
   }
 
-  if (!scheduledTruncated) {
+  // Deleting is OFF unless ACUITY_GHOST_CLEANUP=true. Until then the rows that
+  // would be removed are only logged, so they can be checked first.
+  const deleteGhosts = process.env.ACUITY_GHOST_CLEANUP === "true";
+  const ghostCandidates: number[] = [];
+
+  // Never clean up from a partial list: missing bookings would look like ghosts.
+  if (scheduledComplete) {
     for (const row of platformRows) {
       const key = `${row.tutorId}:${Number(row.scheduledAt)}`;
       if (validAcuityKeys.has(key)) continue;
       if (row.acuityAppointmentId) continue; // only delete rows the sync never owned
       if (!acuityManagedTutorIds.has(row.tutorId)) continue;
       if (!acuityParentIds.has(row.parentId)) continue;
+      ghostCandidates.push(row.id);
+      if (!deleteGhosts) continue;
       await database.execute(sql`DELETE FROM sessions WHERE id = ${row.id}`);
       ghostDeleted++;
     }
+  }
+  if (!deleteGhosts && ghostCandidates.length > 0) {
+    console.log(`[AcuitySync] ghost cleanup is off — ${ghostCandidates.length} session(s) would be deleted: ${ghostCandidates.join(",")}`);
   }
 
   console.log(`[AcuitySync] done — inserted:${inserted} updated:${updated} cancelled:${cancelled_count} skipped:${skipped} noParent:${noParent} ghostDeleted:${ghostDeleted}`);
