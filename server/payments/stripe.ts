@@ -238,7 +238,16 @@ export async function addCourseToStripeSubscription(params: {
 
 // Create a brand-new Stripe subscription for a parent (first course enrollment)
 // trial_end defers the first charge by 1 month so billing starts next cycle
+// One day before the charge that would follow the last one
+function computeCancelAt(startTs: number, months: number): number {
+  const s = new Date(startTs * 1000);
+  const y = s.getUTCFullYear(), m = s.getUTCMonth() + months;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return Date.UTC(y, m, Math.min(s.getUTCDate(), lastDay)) / 1000 - 86400;
+}
+
 export async function createStripeSubscription(params: {
+  numberOfMonths: number;
   stripeCustomerId: string;
   priceId: string;
   parentId: number;
@@ -251,6 +260,7 @@ export async function createStripeSubscription(params: {
     items: [{ price: params.priceId, metadata: { local_subscription_id: params.localSubscriptionId.toString() } }],
     proration_behavior: "none",
     trial_end: computeTrialEndTs(),
+    cancel_at: computeCancelAt(computeTrialEndTs(), params.numberOfMonths),
     metadata: {
       parent_id: params.parentId.toString(),
     },
@@ -270,6 +280,7 @@ export async function createSetupCheckoutSession(params: {
   const stripe = getStripeClient(currency);
   return await stripe.checkout.sessions.create({
     mode: "setup",
+    custom_text: { submit: { message: "By saving this card, you agree to automatic monthly charges for this course." } },
     customer: params.stripeCustomerId,
     currency,
     metadata: {
@@ -321,7 +332,7 @@ export async function createInstallmentStripeSubscription(params: {
   const stripe = getStripeClient(params.currency ?? "usd");
   const trialEndTs = computeTrialEndTs();
   // cancel_at = trial_end + (numberOfInstallments months) in seconds
-  const cancelAt = trialEndTs + params.numberOfInstallments * 30 * 24 * 60 * 60;
+  const cancelAt = computeCancelAt(trialEndTs, params.numberOfInstallments);
   return await stripe.subscriptions.create({
     customer: params.stripeCustomerId,
     items: [{ price: params.priceId, metadata: { local_subscription_id: params.localSubscriptionId.toString() } }],
@@ -466,6 +477,7 @@ export async function createUsageEnrollmentCheckout(params: {
       },
     ],
     mode: "payment",
+    custom_text: { submit: { message: "Your card will be saved and charged automatically each month for your sessions until you cancel." } },
     payment_intent_data: { setup_future_usage: "off_session" },
     success_url: `${params.origin}/parent/dashboard?enrolled=success`,
     cancel_url: `${params.origin}/course/${params.courseId}?enrolled=cancelled`,

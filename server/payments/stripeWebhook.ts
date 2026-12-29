@@ -223,33 +223,12 @@ async function handleStripeWebhookEvent(event: Stripe.Event, res: Response, curr
                 // Same-day enrollments share one subscription (combined invoice)
                 // Different-day enrollments get a separate subscription (separate invoice)
                 const { computeTrialEndTs } = await import("./stripe");
-                const existingStripeSub = await getParentStripeSubscriptionForToday(stripeCustomerId, currency);
-
-                let stripeSubId: string;
-                let stripeItemId: string;
-
-                if (existingStripeSub) {
-                  // Add this course as a new item to the existing subscription
-                  const item = await addCourseToStripeSubscription({
-                    stripeSubscriptionId: existingStripeSub.id,
-                    priceId: price.id,
-                    localSubscriptionId: subscriptionId,
-                    currency,
-                  });
-                  stripeSubId = existingStripeSub.id;
-                  stripeItemId = item.id;
-                } else {
-                  // Create a brand-new subscription for this parent
-                  const stripeSub = await createStripeSubscription({
-                    stripeCustomerId,
-                    priceId: price.id,
-                    parentId: localSub.parentId,
-                    localSubscriptionId: subscriptionId,
-                    currency,
-                  });
-                  stripeSubId = stripeSub.id;
-                  stripeItemId = stripeSub.items.data[0].id;
-                }
+                const stripeSub = await createStripeSubscription({
+                  stripeCustomerId, priceId: price.id, parentId: localSub.parentId,
+                  localSubscriptionId: subscriptionId, currency, numberOfMonths,
+                });
+                const stripeSubId = stripeSub.id;
+                const stripeItemId = stripeSub.items.data[0].id;
 
                 // Save IDs — first charge happens on next billing cycle via Stripe
                 // Payment record will be created when invoice.payment_succeeded fires
@@ -303,7 +282,7 @@ async function handleStripeWebhookEvent(event: Stripe.Event, res: Response, curr
                 } catch (emailErr: any) {
                   console.error("[Webhook] Failed to send enrollment emails (payment_method_setup):", emailErr?.message);
                 }
-                console.log(`[Webhook] ✓ Enrollment setup: sub=${subscriptionId} → Stripe ${stripeSubId} (${existingStripeSub ? "combined" : "new"})`);
+                console.log(`[Webhook] ✓ Enrollment setup: sub=${subscriptionId} → Stripe ${stripeSubId}`);
               } catch (err: any) {
                 console.error("[Webhook] Failed to create/update subscription after card setup:", err?.message || err);
                 if (err?.raw) console.error("[Webhook] Stripe error detail:", err.raw);

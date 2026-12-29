@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { eq, and, or, like, desc, asc, sql, gte, lte, lt, gt, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 import { drizzle, type MySql2Database } from "drizzle-orm/mysql2";
@@ -1601,6 +1602,27 @@ export async function updateTutorCoursePreferenceStatus(
 export async function createSubscription(subscription: InsertSubscription) {
   const db = await getDb();
   if (!db) return null;
+
+  // Block a second enrollment for the same parent, course and student
+  if (subscription.studentFirstName) {
+    const existing = await db
+      .select({ id: subscriptions.id })
+      .from(subscriptions)
+      .where(and(
+        eq(subscriptions.parentId, subscription.parentId),
+        eq(subscriptions.courseId, subscription.courseId),
+        eq(subscriptions.studentFirstName, subscription.studentFirstName),
+        subscription.studentLastName
+          ? eq(subscriptions.studentLastName, subscription.studentLastName)
+          : undefined,
+        eq(subscriptions.status, "active"),
+        inArray(subscriptions.paymentStatus, ["paid", "completed"]),
+      ))
+      .limit(1);
+    if (existing.length > 0) {
+      throw new TRPCError({ code: "CONFLICT", message: "This student is already enrolled in this course." });
+    }
+  }
 
   try {
     const result = await db.insert(subscriptions).values(subscription) as any;

@@ -13,7 +13,6 @@ import { recordingStreamRouter } from "../zoom/recording-stream";
 import { serveStatic, setupVite } from "./vite";
 import { ENV } from "./env";
 import { authRouter } from "./routes/auth";
-import { authRouter } from "./routes/auth";
 import { userRouter } from "./routes/users";
 import { freeTrialRouter } from "./routes/free-trial";
 
