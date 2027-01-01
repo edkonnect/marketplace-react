@@ -115,6 +115,10 @@ export function resolveAcuityAppt(
   if (FOUNDATION_FREE_APPT_TYPES.has(appt.appointmentTypeID)) {
     courseId = FOUNDATION_COURSE_BY_TUTOR[tutorId] ?? null;
   }
+  // GRE/GMAT: one Acuity type, several courses. Key is parentId-tutorId.
+  if (appt.appointmentTypeID === 40310481) {
+    courseId = ({ "397-61": 282, "397-69": 26 } as Record<string, number>)[`${parentId}-${tutorId}`];
+  }
   const isTrial = TRIAL_APPOINTMENT_TYPES.has(appt.appointmentTypeID);
   if (courseId === undefined) return { ok: false, reason: "unmapped_type", typeID: appt.appointmentTypeID };
   // Known type but no matching course: only sync if it's a trial.
